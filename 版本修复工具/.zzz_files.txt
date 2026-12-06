@@ -1,4 +1,4 @@
-# zzz_fix manifest v3.3B
+# zzz_fix manifest v3.4A
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Blend.buf
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Position.buf
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Texcoord.buf
@@ -45,6 +45,16 @@ dump/琉音-腿/af39a873-60159-0-Position.buf
 dump/琉音-腿/af39a873-60159-0-Texcoord.buf
 dump/琉音-腿/af39a873-60159-0.ib
 dump/琉音-腿/af39a873-60159-0.json
+dump/简-头发（手和衣领）/294a319a-16848-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/294a319a-16848-0-Blend.buf
+dump/简-头发（手和衣领）/294a319a-16848-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/294a319a-16848-0-Position.buf
+dump/简-头发（手和衣领）/294a319a-16848-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/294a319a-16848-0-Texcoord.buf
+dump/简-头发（手和衣领）/294a319a-16848-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/294a319a-16848-0.ib
+dump/简-头发（手和衣领）/294a319a-16848-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/294a319a-16848-0.json
+dump/简-头发（手和衣领）/3275b812-16986-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/3275b812-16986-0-Blend.buf
+dump/简-头发（手和衣领）/3275b812-16986-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/3275b812-16986-0-Position.buf
+dump/简-头发（手和衣领）/3275b812-16986-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/3275b812-16986-0-Texcoord.buf
+dump/简-头发（手和衣领）/3275b812-16986-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/3275b812-16986-0.ib
+dump/简-头发（手和衣领）/3275b812-16986-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_T3-4_BW16_BI16_/3275b812-16986-0.json
 dump/简皮肤-脸/ef86fc9f-7152-0-Blend.buf
 dump/简皮肤-脸/ef86fc9f-7152-0-Position.buf
 dump/简皮肤-脸/ef86fc9f-7152-0-Texcoord.buf

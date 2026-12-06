@@ -4,6 +4,9 @@
 import os
 import re
 import time
+import locale
+import ast
+import tempfile
 import struct
 import argparse
 import hashlib
@@ -22,7 +25,7 @@ import webbrowser
 import zipfile
 
 # 程序版本号：唯一维护处，更新版本只改这一行
-APP_VERSION = 'v3.3B'
+APP_VERSION = 'v3.4A'
 
 # ================= 自动更新配置 =================
 # 发布新版本的仓库："用户名/仓库名"（Gitee 优先，GitHub 兜底）。
@@ -32,9 +35,14 @@ APP_VERSION = 'v3.3B'
 # 启动时检查程序目录里有没有不该有的文件（有就提示并停止启动）开关在 foreign_check（默认 true，作者调试可关）。
 GITEE_REPO = 'hefengchang/ZZZ-Model-Fix-Tool'
 GITHUB_REPO = 'hefengchang/ZZZ-Model-Fix-Tool'
-# 界面链接按钮指向的网址（mod指南 / 更多修复工具）
+# 界面链接按钮指向的网址（mod指南 / 更多工具）
 URL_MOD_GUIDE = 'https://hefengchang.github.io/ZZZ-Mod-Help/'
 URL_MORE_TOOLS = 'https://www.caimogu.cc/user/1761398.html'
+# 「更多工具」窗口里列出的工具：每项 {'name': 名称, 'desc': 一句话说明, 'url': 链接}
+# name / desc 显示在列表里；url 留空则用上面的 URL_MORE_TOOLS。
+MORE_TOOLS = [
+    # {'name': '工具名', 'desc': '一句话说明', 'url': 'https://...'},
+]
 from collections import deque
 import ctypes
 from dataclasses import dataclass, field
@@ -46,6 +54,16 @@ from tkinter import ttk, filedialog, messagebox
 # ================= 同目录存在 txt 时程序优先读文件，打包后无 txt 用此内嵌版）
 CHANGELOG_TEXT = '''==============================
 ZZZ Fix 工具 - 全部更新历史
+
+版本3.4A
+--------
+1.新增：艾尔妲、林德薇恩、德蕾琪娜、知更鸟和其对应皮肤 Hash 值支持对应的修复。
+2.新增：Hash 冲突检查工具，整合进主程序（左侧「其他工具」）。扫描目录里各 mod 之间重复的 hash，忽略项直接在界面输入（自动判断 hash / ini，保存到 zzz_fix_设置.json），支持关键词过滤；只读检查，不修改任何文件。
+3.新增：RabbitFX 修复工具，整合进「其他工具」。把旧版发光代码改成 RabbitFX 6.0 之后的新写法，改前自动备份，支持一键还原。
+4.新增：脸部冲突修复工具，整合进「其他工具」。把不同角色共用 position hash 的节迁移到角色专属 blend 节；哈希在界面输入添加（存进设置文件），支持预览和还原。
+5.新增：贴图光照修复工具，整合进「其他工具」。把旧 ps-t3/4/5/6 槽位贴图改成 SlotFix 新格式，修复光照变暗 / 阴影线条 / 贴图错乱，支持备份和还原。
+6.界面：左侧工具栏改为分组式（主修复工具 / 其他工具）；各工具补充使用说明，后续修复工具统一并入。
+7.优化：索引与顶点修复工具，支持简旧模型 2.5 Hair/Arms 拆分（按骨骼集合自动拆 IB/Blend、补 Arms 节，不需要参照）。
 
 版本3.3B
 --------
@@ -940,6 +958,7 @@ IB: d9e49957（身体）/b4f608f5(转轮轴承)
     texcoord_vb: acec29f8 -> fa617c9a
     blend_vb: 8721477f -> e42171df
     object_indexes: [0, 33780] -> [0, 16986]
+  IB: 7c6eb690 -> 27805144
   IB: ef86fc9f
     Texcoord: 9f2f7c53 -> 1fa404c1
 
@@ -1372,7 +1391,7 @@ def main():
 
     print('自动修复已完成!')
     # 收尾提示：hash 是最新的不等于模型没问题，格式 / 骨索引要另跑「索引与顶点修复」
-    print('脸破碎和身体拉伸形变等问题请使用索引与顶点修复')
+    print('脸破碎和身体拉伸形变（艾莲、琉音、简、主角、蕾米埃尔等）问题请使用索引与顶点修复')
     drag_drop_loop()
 
 
@@ -5476,6 +5495,378 @@ hash_commands = {
         (multiply_section_if_missing,   ('28a10401', 'Dialyn.BodyA.MaterialMap.2048')),
     ],
 
+    # MARK: Dracaene德蕾琪娜
+    #IB
+    'b7ca8a1d': [(log, ('3.4: Dracaene Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    '38fcb4f0': [(log, ('3.4: Dracaene Eyebrow眉毛 IB Hash',)), (add_ib_check_if_missing,)],
+    '89e46f60': [(log, ('3.4: Dracaene Face脸 IB Hash',)), (add_ib_check_if_missing,)],
+    '9303ac84': [(log, ('3.4: Dracaene Hair头发 IB Hash',)), (add_ib_check_if_missing,)],
+    '8242fef3': [(log, ('3.4: Dracaene Leg腿部 IB Hash',)), (add_ib_check_if_missing,)],
+    '0deda980': [(log, ('3.4: Dracaene weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Face脸部
+    '41a54948': [
+        (log,                           ('3.4: Dracaene FaceA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('2af727ad', 'Dracaene.FaceA.Diffuse.1024')),
+    ],
+    '2af727ad': [
+        (log,                           ('3.4: Dracaene FaceA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('41a54948', 'Dracaene.FaceA.Diffuse.2048')),
+    ],
+
+    # Hair头发
+    'ffa4714b': [
+        (log,                           ('3.4: Dracaene HairA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('5880cac2', 'Dracaene.HairA.Diffuse.1024')),
+    ],
+    '5880cac2': [
+        (log,                           ('3.4: Dracaene HairA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('ffa4714b', 'Dracaene.HairA.Diffuse.2048')),
+    ],
+    '8e86ef05': [
+        (log,                           ('3.4: Dracaene HairA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('96268b39', 'Dracaene.HairA.LightMap.1024')),
+    ],
+    '96268b39': [
+        (log,                           ('3.4: Dracaene HairA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('8e86ef05', 'Dracaene.HairA.LightMap.2048')),
+    ],
+    '4e7b57af': [
+        (log,                           ('3.4: Dracaene HairA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('16e39346', 'Dracaene.HairA.MaterialMap.1024')),
+    ],
+    '16e39346': [
+        (log,                           ('3.4: Dracaene HairA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('4e7b57af', 'Dracaene.HairA.MaterialMap.2048')),
+    ],
+
+    # Body身体
+    'a54730fe': [
+        (log,                           ('3.4: Dracaene BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('733cec59', 'Dracaene.BodyA.Diffuse.1024')),
+    ],
+    '733cec59': [
+        (log,                           ('3.4: Dracaene BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('a54730fe', 'Dracaene.BodyA.Diffuse.2048')),
+    ],
+    '86e7adc6': [
+        (log,                           ('3.4: Dracaene BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('cc267d86', 'Dracaene.BodyA.LightMap.1024')),
+    ],
+    'cc267d86': [
+        (log,                           ('3.4: Dracaene BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('86e7adc6', 'Dracaene.BodyA.LightMap.2048')),
+    ],
+    '36460bf8': [
+        (log,                           ('3.4: Dracaene BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('0a2f9e90', 'Dracaene.BodyA.MaterialMap.1024')),
+    ],
+    '0a2f9e90': [
+        (log,                           ('3.4: Dracaene BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('36460bf8', 'Dracaene.BodyA.MaterialMap.2048')),
+    ],
+        
+    # weapon武器
+    '5f510037': [
+        (log,                           ('3.4: Dracaene weaponA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('12075685', 'Dracaene.weaponA.Diffuse.1024')),
+    ],
+    '12075685': [
+        (log,                           ('3.4: Dracaene weaponA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('5f510037', 'Dracaene.weaponA.Diffuse.2048')),
+    ],
+    '0cf444d0': [
+        (log,                           ('3.4: Dracaene weaponA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('ca18d47b', 'Dracaene.weaponA.LightMap.1024')),
+    ],
+    'ca18d47b': [
+        (log,                           ('3.4: Dracaene weaponA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('0cf444d0', 'Dracaene.weaponA.LightMap.2048')),
+    ],
+    '3308b7ee': [
+        (log,                           ('3.4: Dracaene weaponA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('e07828eb', 'Dracaene.weaponA.MaterialMap.1024')),
+    ],
+    'e07828eb': [
+        (log,                           ('3.4: Dracaene weaponA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('3308b7ee', 'Dracaene.weaponA.MaterialMap.2048')),
+    ],
+
+
+    # MARK: DracaeneSkin德蕾琪娜皮肤
+    #IB
+    '08b64871': [(log, ('3.4: DracaeneSkin Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    'f77bfd08': [(log, ('3.4: DracaeneSkin Leg腿部 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Body
+    '854671f3': [
+        (log,                           ('3.4: DracaeneSkin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('2cecb51a', 'DracaeneSkin.BodyA.Diffuse.1024')),
+    ],
+    '2cecb51a': [
+        (log,                           ('3.4: DracaeneSkin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('854671f3', 'DracaeneSkin.BodyA.Diffuse.2048')),
+    ],
+    'a43358e6': [
+        (log,                           ('3.4: DracaeneSkin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('ce89164f', 'DracaeneSkin.BodyA.LightMap.1024')),
+    ],
+    'ce89164f': [
+        (log,                           ('3.4: DracaeneSkin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('a43358e6', 'DracaeneSkin.BodyA.LightMap.2048')),
+    ],
+    '61e73b70': [
+        (log,                           ('3.4: DracaeneSkin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('55cd33a2', 'DracaeneSkin.BodyA.MaterialMap.1024')),
+    ],
+    '55cd33a2': [
+        (log,                           ('3.4: DracaeneSkin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('61e73b70', 'DracaeneSkin.BodyA.MaterialMap.2048')),
+    ],
+    '40a3b403': [
+        (log,                           ('3.4: DracaeneSkin BodyB Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('327f4532', 'DracaeneSkin.BodyB.Diffuse.1024')),
+    ],
+    '327f4532': [
+        (log,                           ('3.4: DracaeneSkin BodyB Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('40a3b403', 'DracaeneSkin.BodyB.Diffuse.2048')),
+    ],
+    '9b865f75': [
+        (log,                           ('3.4: DracaeneSkin BodyB LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('05a5f105', 'DracaeneSkin.BodyB.LightMap.1024')),
+    ],
+    '05a5f105': [
+        (log,                           ('3.4: DracaeneSkin BodyB LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('9b865f75', 'DracaeneSkin.BodyB.LightMap.2048')),
+    ],
+    '66448b3b': [
+        (log,                           ('3.4: DracaeneSkin BodyB MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('2dc6cf75', 'DracaeneSkin.BodyB.MaterialMap.1024')),
+    ],
+    '2dc6cf75': [
+        (log,                           ('3.4: DracaeneSkin BodyB MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('66448b3b', 'DracaeneSkin.BodyB.MaterialMap.2048')),
+    ],
+    '7e297c60': [
+        (log,                           ('3.4: DracaeneSkin BodyC Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('d6f0c170', 'DracaeneSkin.BodyC.Diffuse.1024')),
+    ],
+    'd6f0c170': [
+        (log,                           ('3.4: DracaeneSkin BodyC Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('7e297c60', 'DracaeneSkin.BodyC.Diffuse.2048')),
+    ],
+    'b6fe6c43': [
+        (log,                           ('3.4: DracaeneSkin BodyC LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('f30f9e7f', 'DracaeneSkin.BodyC.LightMap.1024')),
+    ],
+    'f30f9e7f': [
+        (log,                           ('3.4: DracaeneSkin BodyC LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('b6fe6c43', 'DracaeneSkin.BodyC.LightMap.2048')),
+    ],
+    'c72d967f': [
+        (log,                           ('3.4: DracaeneSkin BodyC MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('4e2384c9', 'DracaeneSkin.BodyC.MaterialMap.1024')),
+    ],
+    '4e2384c9': [
+        (log,                           ('3.4: DracaeneSkin BodyC MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('c72d967f', 'DracaeneSkin.BodyC.MaterialMap.2048')),
+    ],
+            
+
+
+    # MARK: Eldreda艾尔妲
+    #IB
+    '31c1e79c': [(log, ('3.4: Eldreda Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    'deeb209c': [(log, ('3.4: Eldreda Cloak披风 IB Hash',)), (add_ib_check_if_missing,)],
+    '6f4a1cab': [(log, ('3.4: Eldreda EarPendant耳饰 IB Hash',)), (add_ib_check_if_missing,)],
+    'e9ec2588': [(log, ('3.4: Eldreda Eyebrow眉毛 IB Hash',)), (add_ib_check_if_missing,)],
+    'd64c8a36': [(log, ('3.4: Eldreda Face脸 IB Hash',)), (add_ib_check_if_missing,)],
+    'd19943eb': [(log, ('3.4: Eldreda Flag旗帜 IB Hash',)), (add_ib_check_if_missing,)],
+    'e12e13f8': [(log, ('3.4: Eldreda Hair头发 IB Hash',)), (add_ib_check_if_missing,)],
+    'f22a9f08': [(log, ('3.4: Eldreda Hairpin发夹 IB Hash',)), (add_ib_check_if_missing,)],
+    '4b55e749': [(log, ('3.4: Eldreda HeadCorner头角 IB Hash',)), (add_ib_check_if_missing,)],
+    '33524c32': [(log, ('3.4: Eldreda weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Face
+    'f5dcc4ce': [
+        (log,                           ('3.4: Eldreda FaceA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('ea1e4dcc', 'Eldreda.FaceA.Diffuse.1024')),
+    ],
+    'ea1e4dcc': [
+        (log,                           ('3.4: Eldreda FaceA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('f5dcc4ce', 'Eldreda.FaceA.Diffuse.2048')),
+    ],
+
+    # Hair
+    'c8f551a1': [
+        (log,                           ('3.4: Eldreda HairA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('cda3e53c', 'Eldreda.HairA.Diffuse.1024')),
+    ],
+    'cda3e53c': [
+        (log,                           ('3.4: Eldreda HairA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('c8f551a1', 'Eldreda.HairA.Diffuse.2048')),
+    ],
+    '0e569668': [
+        (log,                           ('3.4: Eldreda HairA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('2bf9ac33', 'Eldreda.HairA.LightMap.1024')),
+    ],
+    '2bf9ac33': [
+        (log,                           ('3.4: Eldreda HairA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('0e569668', 'Eldreda.HairA.LightMap.2048')),
+    ],
+    'f5a62118': [
+        (log,                           ('3.4: Eldreda HairA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('73c8911a', 'Eldreda.HairA.MaterialMap.1024')),
+    ],
+    '73c8911a': [
+        (log,                           ('3.4: Eldreda HairA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('f5a62118', 'Eldreda.HairA.MaterialMap.2048')),
+    ],
+    
+    # Body
+    'e25d4ced': [
+        (log,                           ('3.4: Eldreda BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('7d7ade56', 'Eldreda.BodyA.Diffuse.1024')),
+    ],
+    '7d7ade56': [
+        (log,                           ('3.4: Eldreda BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('e25d4ced', 'Eldreda.BodyA.Diffuse.2048')),
+    ],
+    '26d48798': [
+        (log,                           ('3.4: Eldreda BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('acee335a', 'Eldreda.BodyA.LightMap.1024')),
+    ],
+    'acee335a': [
+        (log,                           ('3.4: Eldreda BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('26d48798', 'Eldreda.BodyA.LightMap.2048')),
+    ],
+    '4c32d80c': [
+        (log,                           ('3.4: Eldreda BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('e7bc5cdf', 'Eldreda.BodyA.MaterialMap.1024')),
+    ],
+    'e7bc5cdf': [
+        (log,                           ('3.4: Eldreda BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('4c32d80c', 'Eldreda.BodyA.MaterialMap.2048')),
+    ],
+    
+    # Cloak
+    '0aae7fe8': [
+        (log,                           ('3.4: Eldreda CloakA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('12038295', 'Eldreda.CloakA.Diffuse.1024')),
+    ],
+    '12038295': [
+        (log,                           ('3.4: Eldreda CloakA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('0aae7fe8', 'Eldreda.CloakA.Diffuse.2048')),
+    ],
+    '86b5ef55': [
+        (log,                           ('3.4: Eldreda CloakA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('ae4e0b96', 'Eldreda.CloakA.LightMap.1024')),
+    ],
+    'ae4e0b96': [
+        (log,                           ('3.4: Eldreda CloakA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('86b5ef55', 'Eldreda.CloakA.LightMap.2048')),
+    ],
+    'e8d656b0': [
+        (log,                           ('3.4: Eldreda CloakA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('f7627ebc', 'Eldreda.CloakA.MaterialMap.1024')),
+    ],
+    'f7627ebc': [
+        (log,                           ('3.4: Eldreda CloakA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('e8d656b0', 'Eldreda.CloakA.MaterialMap.2048')),
+    ],
+        
+    # weapon
+    'fd1f8220': [
+        (log,                           ('3.4: Eldreda weaponA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('71ee9c8f', 'Eldreda.weaponA.Diffuse.1024')),
+    ],
+    '71ee9c8f': [
+        (log,                           ('3.4: Eldreda weaponA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('fd1f8220', 'Eldreda.weaponA.Diffuse.2048')),
+    ],
+    '1d46c169': [
+        (log,                           ('3.4: Eldreda weaponA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('eb7d9565', 'Eldreda.weaponA.LightMap.1024')),
+    ],
+    'eb7d9565': [
+        (log,                           ('3.4: Eldreda weaponA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('1d46c169', 'Eldreda.weaponA.LightMap.2048')),
+    ],
+    '00123fd7': [
+        (log,                           ('3.4: Eldreda weaponA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('223335fc', 'Eldreda.weaponA.MaterialMap.1024')),
+    ],
+    '223335fc': [
+        (log,                           ('3.4: Eldreda weaponA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('00123fd7', 'Eldreda.weaponA.MaterialMap.2048')),
+    ],
+
+
+    # MARK: EldredaSkin艾尔妲皮肤
+    #IB
+    '8e773566': [(log, ('3.4: EldredaSkin Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    '62d005b3': [(log, ('3.4: EldredaSkin EarPendant耳坠 IB Hash',)), (add_ib_check_if_missing,)],
+    'f6e001b9': [(log, ('3.4: EldredaSkin Hairpin发夹 IB Hash',)), (add_ib_check_if_missing,)],
+    '80064a26': [(log, ('3.4: EldredaSkin PantsAndShoes裤子和鞋 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Body
+    'eb0bd321': [
+        (log,                           ('3.4: EldredaSkin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('28a2ef7d', 'EldredaSkin.BodyA.Diffuse.1024')),
+    ],
+    '28a2ef7d': [
+        (log,                           ('3.4: EldredaSkin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('eb0bd321', 'EldredaSkin.BodyA.Diffuse.2048')),
+    ],
+    '1cd0b217': [
+        (log,                           ('3.4: EldredaSkin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('e210ebef', 'EldredaSkin.BodyA.LightMap.1024')),
+    ],
+    'e210ebef': [
+        (log,                           ('3.4: EldredaSkin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('1cd0b217', 'EldredaSkin.BodyA.LightMap.2048')),
+    ],
+    '2e617eca': [
+        (log,                           ('3.4: EldredaSkin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('0d7f6494', 'EldredaSkin.BodyA.MaterialMap.1024')),
+    ],
+    '0d7f6494': [
+        (log,                           ('3.4: EldredaSkin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('2e617eca', 'EldredaSkin.BodyA.MaterialMap.2048')),
+    ],
+            
+    # PantsAndShoes
+    'f72687bb': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('6f97353f', 'EldredaSkin.PantsAndShoesA.Diffuse.1024')),
+    ],
+    '6f97353f': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('f72687bb', 'EldredaSkin.PantsAndShoesA.Diffuse.2048')),
+    ],
+    '41e6c2e8': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('be1ac28f', 'EldredaSkin.PantsAndShoesA.LightMap.1024')),
+    ],
+    'be1ac28f': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('41e6c2e8', 'EldredaSkin.PantsAndShoesA.LightMap.2048')),
+    ],
+    '29adfb75': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('18493d6f', 'EldredaSkin.PantsAndShoesA.MaterialMap.1024')),
+    ],
+    '18493d6f': [
+        (log,                           ('3.4: EldredaSkin PantsAndShoesA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('29adfb75', 'EldredaSkin.PantsAndShoesA.MaterialMap.2048')),
+    ],
+    
+
+
     # MARK: Ellen艾莲
     #IB
     'd44a8015': [(log, ('1.1: Ellen Hair IB Hash',)), (add_ib_check_if_missing,)],
@@ -6196,8 +6587,7 @@ hash_commands = {
 
     # MARK: Jane Doe简
     #IB
-    #2.5版本简的模型发生了较大变化，2.5版本之前的mod将无法通过简单的hash替换来适配2.5之后的版本，故取消更新
-    '3275b812': [(log, ('3.0: Jane Hair IB Hash',)), (add_ib_check_if_missing,)],
+    '3275b812': [(log, ('2.5: Jane Hair IB Hash',)), (add_ib_check_if_missing,)],
     'ba4255a5': [(log, ('1.4: Jane Body IB Hash',)), (add_ib_check_if_missing,)],
     'ef86fc9f': [(log, ('1.1: Jane Face IB Hash',)), (add_ib_check_if_missing,)],
     #VB
@@ -6213,6 +6603,19 @@ hash_commands = {
     'e2c0144e': [(log, ('1.3 -> 1.4: Jane Body IB Hash',)),       (update_hash, ('ba4255a5',)),],
     '9f2f7c53': [(log, ('2.4 -> 2.5: Jane Face Texcoord Hash',)), (update_hash, ('1fa404c1',)),],
     '1fa404c1': [(log, ('2.5 -> 3.1: Jane Face-脸 texcoord_vb Hash',)), (update_hash, ('3c32a411',))],
+
+    '2d06e785': [(log, ('2.4 -> 2.5: Jane Hair Draw Hash',)),     (update_hash, ('74bc0b7f',)),],
+    'e7a3b7dc': [(log, ('2.4 -> 2.5: Jane Hair Position Hash',)), (update_hash, ('33a09cfe',)),],
+    'acec29f8': [(log, ('2.4 -> 2.5: Jane Hair Texcoord Hash',)), (update_hash, ('fa617c9a',)),],
+    '8721477f': [(log, ('2.4 -> 2.5: Jane Hair Blend Hash',)),    (update_hash, ('e42171df',)),],
+    '9268a5af': [
+        (log, ('2.4 -> 2.5: Jane Hair IB Hash',)), 
+        (update_hash, ('3275b812',)),
+        (transfer_indexed_sections, {
+            'src_indices': ['0', '33780'],
+            'trg_indices': ['0', '16986'],   # 末段两边一致，counts 全不用写
+        })],
+    '7c6eb690': [(log, ('2.4 -> 2.5: Jane HairShadowad IB Hash',)),(update_hash, ('27805144',)),],
     #Remap
     'c8ad344e': [
         (log, ('1.1 -> 1.2: Jane Hair Texcoord Hash',)),
@@ -6226,77 +6629,63 @@ hash_commands = {
     '8974fb74': [(log, ('1.3 -> 1.4: Jane FaceA Diffuse 2048p Hash',)), (update_hash, ('3b75aa2c',)),],
     '3b75aa2c': [
         (log,                           ('1.1: Jane FaceA Diffuse 2048p Hash',)),
-        (add_section_if_missing,        ('ef86fc9f', 'Jane.Face.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   (('d823ac80', '689639a5'), 'Jane.FaceA.Diffuse.1024')),
     ],
     '689639a5': [(log, ('1.3 -> 1.4: Jane FaceA Diffuse 1024p Hash',)), (update_hash, ('d823ac80',)),],
     'd823ac80': [
         (log,                           ('1.1: Jane FaceA Diffuse 1024p Hash',)),
-        (add_section_if_missing,        ('ef86fc9f', 'Jane.Face.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   (('3b75aa2c', '8974fb74'), 'Jane.FaceA.Diffuse.2048')),
     ],
 
     # Hair头发
     'f7ef1a53': [
         (log,                           ('1.1: Jane HairA Diffuse 2048p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('b33a9770', 'Jane.HairA.Diffuse.1024')),
     ],
     'b33a9770': [
         (log,                           ('1.1: Jane HairA Diffuse 1024p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('f7ef1a53', 'Jane.HairA.Diffuse.2048')),
     ],
     '9ec4cd4f': [
         (log,                           ('1.1: Jane HairA LightMap 2048p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('5e12acc1', 'Jane.HairA.LightMap.1024')),
     ],
     '5e12acc1': [
         (log,                           ('1.1: Jane HairA LightMap 1024p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('9ec4cd4f', 'Jane.HairA.LightMap.2048')),
     ],
     '5e34e275': [
         (log,                           ('1.1: Jane HairA MaterialMap 2048p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('40fca454', 'Jane.HairA.MaterialMap.1024')),
     ],
     '40fca454': [
         (log,                           ('1.1: Jane HairA MaterialMap 1024p Hash',)),
-        (add_section_if_missing,        (('9268a5af', '7b16a708'), 'Jane.Hair.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('5e34e275', 'Jane.HairA.MaterialMap.2048')),
     ],
 
     # Body身体
     'd1f56c7d': [
         (log,                           ('1.1: Jane BodyA Diffuse 2048p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('e62ae3b5', 'Jane.BodyA.Diffuse.1024')),
     ],
     'e62ae3b5': [
         (log,                           ('1.1: Jane BodyA Diffuse 1024p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('d1f56c7d', 'Jane.BodyA.Diffuse.2048')),
     ],
     '3087f82a': [
         (log,                           ('1.1: Jane BodyA LightMap 2048p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('52fa9861', 'Jane.BodyA.LightMap.1024')),
     ],
     '52fa9861': [
         (log,                           ('1.1: Jane BodyA LightMap 1024p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('3087f82a', 'Jane.BodyA.LightMap.2048')),
     ],
     '99eae42e': [
         (log,                           ('1.1: Jane BodyA MaterialMap 2048p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('5dce2408', 'Jane.BodyA.MaterialMap.1024')),
     ],
     '5dce2408': [
         (log,                           ('1.1: Jane BodyA MaterialMap 1024p Hash',)),
-        (add_section_if_missing,        (('ba4255a5', 'e2c0144e'), 'Jane.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('99eae42e', 'Jane.BodyA.MaterialMap.2048')),
     ],
 
@@ -6640,6 +7029,163 @@ hash_commands = {
         (add_section_if_missing,        ('018b03f0', 'Lighter.Arm.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('3617c303', 'Lighter.ArmA.MaterialMap.2048')),
     ],
+
+    # MARK: Lindverne林德薇恩
+    #IB
+    'c0975bbf': [(log, ('3.4: Lindverne Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    'd1c37a30': [(log, ('3.4: Lindverne Eyebrow眉毛 IB Hash',)), (add_ib_check_if_missing,)],
+    '7bc7dc59': [(log, ('3.4: Lindverne Face脸 IB Hash',)), (add_ib_check_if_missing,)],
+    'd7f5ad00': [(log, ('3.4: Lindverne Hair头发 IB Hash',)), (add_ib_check_if_missing,)],
+    '41a44a7a': [(log, ('3.4: Lindverne HeadCorner头角 IB Hash',)), (add_ib_check_if_missing,)],
+    '579862b0': [(log, ('3.4: Lindverne weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Face
+    '18fa939b': [
+        (log,                           ('3.4: Lindverne FaceA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('83cfdf93', 'Lindverne.FaceA.Diffuse.1024')),
+    ],
+    '83cfdf93': [
+        (log,                           ('3.4: Lindverne FaceA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('18fa939b', 'Lindverne.FaceA.Diffuse.2048')),
+    ],
+
+    # Hair
+    'cda135cf': [
+        (log,                           ('3.4: Lindverne HairA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('5d6f82ff', 'Lindverne.HairA.Diffuse.1024')),
+    ],
+    '5d6f82ff': [
+        (log,                           ('3.4: Lindverne HairA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('cda135cf', 'Lindverne.HairA.Diffuse.2048')),
+    ],
+    '4efba5a2': [
+        (log,                           ('3.4: Lindverne HairA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('a886c43a', 'Lindverne.HairA.LightMap.1024')),
+    ],
+    'a886c43a': [
+        (log,                           ('3.4: Lindverne HairA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('4efba5a2', 'Lindverne.HairA.LightMap.2048')),
+    ],
+    '5583a5d4': [
+        (log,                           ('3.4: Lindverne HairA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('ba53732d', 'Lindverne.HairA.MaterialMap.1024')),
+    ],
+    'ba53732d': [
+        (log,                           ('3.4: Lindverne HairA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('5583a5d4', 'Lindverne.HairA.MaterialMap.2048')),
+    ],
+    
+    # Body
+    'a49b0a45': [
+        (log,                           ('3.4: Lindverne BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('a2843cb2', 'Lindverne.BodyA.Diffuse.1024')),
+    ],
+    'a2843cb2': [
+        (log,                           ('3.4: Lindverne BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('a49b0a45', 'Lindverne.BodyA.Diffuse.2048')),
+    ],
+    '470655e3': [
+        (log,                           ('3.4: Lindverne BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('08208955', 'Lindverne.BodyA.LightMap.1024')),
+    ],
+    '08208955': [
+        (log,                           ('3.4: Lindverne BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('470655e3', 'Lindverne.BodyA.LightMap.2048')),
+    ],
+    'a74027c7': [
+        (log,                           ('3.4: Lindverne BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('d091927f', 'Lindverne.BodyA.MaterialMap.1024')),
+    ],
+    'd091927f': [
+        (log,                           ('3.4: Lindverne BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('a74027c7', 'Lindverne.BodyA.MaterialMap.2048')),
+    ],
+        
+    # weapon
+    'e0f30a30': [
+        (log,                           ('3.4: Lindverne weaponA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('e42e6183', 'Lindverne.weaponA.Diffuse.1024')),
+    ],
+    'e42e6183': [
+        (log,                           ('3.4: Lindverne weaponA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('e0f30a30', 'Lindverne.weaponA.Diffuse.2048')),
+    ],
+    'cd7da444': [
+        (log,                           ('3.4: Lindverne weaponA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('25a4834a', 'Lindverne.weaponA.LightMap.1024')),
+    ],
+    '25a4834a': [
+        (log,                           ('3.4: Lindverne weaponA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('cd7da444', 'Lindverne.weaponA.LightMap.2048')),
+    ],
+    '2548ccfb': [
+        (log,                           ('3.4: Lindverne weaponA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('56fee031', 'Lindverne.weaponA.MaterialMap.1024')),
+    ],
+    '56fee031': [
+        (log,                           ('3.4: Lindverne weaponA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('2548ccfb', 'Lindverne.weaponA.MaterialMap.2048')),
+    ],
+
+
+    # MARK: LindverneSkin林德薇恩皮肤
+    #IB
+    '0a2f8d89': [(log, ('3.4: LindverneSkin Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    '24b45be8': [(log, ('3.4: LindverneSkin HeadCorner头角 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Body
+    '96223f83': [
+        (log,                           ('3.4: LindverneSkin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('4f020e15', 'LindverneSkin.BodyA.Diffuse.1024')),
+    ],
+    '4f020e15': [
+        (log,                           ('3.4: LindverneSkin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('96223f83', 'LindverneSkin.BodyA.Diffuse.2048')),
+    ],
+    '6fc8a0ef': [
+        (log,                           ('3.4: LindverneSkin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('c0d756ee', 'LindverneSkin.BodyA.LightMap.1024')),
+    ],
+    'c0d756ee': [
+        (log,                           ('3.4: LindverneSkin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('6fc8a0ef', 'LindverneSkin.BodyA.LightMap.2048')),
+    ],
+    'a4929f7c': [
+        (log,                           ('3.4: LindverneSkin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('2d76c383', 'LindverneSkin.BodyA.MaterialMap.1024')),
+    ],
+    '2d76c383': [
+        (log,                           ('3.4: LindverneSkin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('a4929f7c', 'LindverneSkin.BodyA.MaterialMap.2048')),
+    ],
+    '96a44903': [
+        (log,                           ('3.4: LindverneSkin BodyB Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('e7d95894', 'LindverneSkin.BodyB.Diffuse.1024')),
+    ],
+    'e7d95894': [
+        (log,                           ('3.4: LindverneSkin BodyB Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('96a44903', 'LindverneSkin.BodyB.Diffuse.2048')),
+    ],
+    'bc8a511a': [
+        (log,                           ('3.4: LindverneSkin BodyB LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('ab69b80d', 'LindverneSkin.BodyB.LightMap.1024')),
+    ],
+    'ab69b80d': [
+        (log,                           ('3.4: LindverneSkin BodyB LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('bc8a511a', 'LindverneSkin.BodyB.LightMap.2048')),
+    ],
+    '8184a385': [
+        (log,                           ('3.4: LindverneSkin BodyB MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('7acf75b8', 'LindverneSkin.BodyB.MaterialMap.1024')),
+    ],
+    '7acf75b8': [
+        (log,                           ('3.4: LindverneSkin BodyB MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('8184a385', 'LindverneSkin.BodyB.MaterialMap.2048')),
+    ],
+    
+
 
     # MARK: Lucia 卢西娅
     #IB
@@ -9156,6 +9702,166 @@ hash_commands = {
         (add_section_if_missing,        ('2825da1e', 'Rina.Body.IB', 'match_priority = 0\n')),
         (multiply_section_if_missing,   ('ed47722f', 'Rina.BodyA.MaterialMap.2048')),
     ],
+
+    # MARK: Robin知更鸟
+    #IB
+    'e7d37ae7': [(log, ('3.4: Robin Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    'a9d76190': [(log, ('3.4: Robin Eyebrow眉毛 IB Hash',)), (add_ib_check_if_missing,)],
+    '785c2ca5': [(log, ('3.4: Robin Face脸 IB Hash',)), (add_ib_check_if_missing,)],
+    '130fe8a9': [(log, ('3.4: Robin Hair头发 IB Hash',)), (add_ib_check_if_missing,)],
+    'a78bada4': [(log, ('3.4: Robin Headband头环 IB Hash',)), (add_ib_check_if_missing,)],
+    'a527896f': [(log, ('3.4: Robin Wing翅膀 IB Hash',)), (add_ib_check_if_missing,)],
+    '8341f01e': [(log, ('3.4: Robin weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Face
+    'c1fa6653': [
+        (log,                           ('3.4: Robin FaceA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('aa029ba2', 'Robin.FaceA.Diffuse.1024')),
+    ],
+    'aa029ba2': [
+        (log,                           ('3.4: Robin FaceA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('c1fa6653', 'Robin.FaceA.Diffuse.2048')),
+    ],
+
+    # Hair
+    '9f072b4c': [
+        (log,                           ('3.4: Robin HairA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('136fe0e9', 'Robin.HairA.Diffuse.1024')),
+    ],
+    '136fe0e9': [
+        (log,                           ('3.4: Robin HairA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('9f072b4c', 'Robin.HairA.Diffuse.2048')),
+    ],
+    '1cdb0855': [
+        (log,                           ('3.4: Robin HairA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('db97aea6', 'Robin.HairA.LightMap.1024')),
+    ],
+    'db97aea6': [
+        (log,                           ('3.4: Robin HairA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('1cdb0855', 'Robin.HairA.LightMap.2048')),
+    ],
+    '9a31d6f7': [
+        (log,                           ('3.4: Robin HairA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('4696dd60', 'Robin.HairA.MaterialMap.1024')),
+    ],
+    '4696dd60': [
+        (log,                           ('3.4: Robin HairA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('9a31d6f7', 'Robin.HairA.MaterialMap.2048')),
+    ],
+    
+    # Body
+    'a9837e93': [
+        (log,                           ('3.4: Robin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('4462c0af', 'Robin.BodyA.Diffuse.1024')),
+    ],
+    '4462c0af': [
+        (log,                           ('3.4: Robin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('a9837e93', 'Robin.BodyA.Diffuse.2048')),
+    ],
+    '21ebd605': [
+        (log,                           ('3.4: Robin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('58fd9980', 'Robin.BodyA.LightMap.1024')),
+    ],
+    '58fd9980': [
+        (log,                           ('3.4: Robin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('21ebd605', 'Robin.BodyA.LightMap.2048')),
+    ],
+    'bc396dea': [
+        (log,                           ('3.4: Robin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('45620cc0', 'Robin.BodyA.MaterialMap.1024')),
+    ],
+    '45620cc0': [
+        (log,                           ('3.4: Robin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('bc396dea', 'Robin.BodyA.MaterialMap.2048')),
+    ],
+    
+    # weapon
+    '9064a59c': [
+        (log,                           ('3.4: Robin weaponA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('2365035c', 'Robin.weaponA.Diffuse.1024')),
+    ],
+    '2365035c': [
+        (log,                           ('3.4: Robin weaponA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('9064a59c', 'Robin.weaponA.Diffuse.2048')),
+    ],
+    '59c71611': [
+        (log,                           ('3.4: Robin weaponA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('58a305c8', 'Robin.weaponA.LightMap.1024')),
+    ],
+    '58a305c8': [
+        (log,                           ('3.4: Robin weaponA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('59c71611', 'Robin.weaponA.LightMap.2048')),
+    ],
+    '8f514366': [
+        (log,                           ('3.4: Robin weaponA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('5f392417', 'Robin.weaponA.MaterialMap.1024')),
+    ],
+    '5f392417': [
+        (log,                           ('3.4: Robin weaponA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('8f514366', 'Robin.weaponA.MaterialMap.2048')),
+    ],
+
+
+    # MARK: RobinSkin知更鸟皮肤
+    #IB
+    '4bdb9b7a': [(log, ('3.4: RobinSkin Body身体 IB Hash',)), (add_ib_check_if_missing,)],
+    '8504e23f': [(log, ('3.4: RobinSkin Headband头环 IB Hash',)), (add_ib_check_if_missing,)],
+    'b79850cf': [(log, ('3.4: RobinSkin weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Body
+    '602f8358': [
+        (log,                           ('3.4: RobinSkin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('a5b206a8', 'RobinSkin.BodyA.Diffuse.1024')),
+    ],
+    'a5b206a8': [
+        (log,                           ('3.4: RobinSkin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('602f8358', 'RobinSkin.BodyA.Diffuse.2048')),
+    ],
+    'e842e279': [
+        (log,                           ('3.4: RobinSkin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('1948d465', 'RobinSkin.BodyA.LightMap.1024')),
+    ],
+    '1948d465': [
+        (log,                           ('3.4: RobinSkin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('e842e279', 'RobinSkin.BodyA.LightMap.2048')),
+    ],
+    'f80c43b2': [
+        (log,                           ('3.4: RobinSkin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('9a411334', 'RobinSkin.BodyA.MaterialMap.1024')),
+    ],
+    '9a411334': [
+        (log,                           ('3.4: RobinSkin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('f80c43b2', 'RobinSkin.BodyA.MaterialMap.2048')),
+    ],
+    
+    # weapon
+    'b5b2084c': [
+        (log,                           ('3.4: RobinSkin weaponA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('a1571565', 'RobinSkin.weaponA.Diffuse.1024')),
+    ],
+    'a1571565': [
+        (log,                           ('3.4: RobinSkin weaponA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('b5b2084c', 'RobinSkin.weaponA.Diffuse.2048')),
+    ],
+    '52a1bc08': [
+        (log,                           ('3.4: RobinSkin weaponA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('311129b6', 'RobinSkin.weaponA.LightMap.1024')),
+    ],
+    '311129b6': [
+        (log,                           ('3.4: RobinSkin weaponA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('52a1bc08', 'RobinSkin.weaponA.LightMap.2048')),
+    ],
+    'c8d00bfe': [
+        (log,                           ('3.4: RobinSkin weaponA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('62864351', 'RobinSkin.weaponA.MaterialMap.1024')),
+    ],
+    '62864351': [
+        (log,                           ('3.4: RobinSkin weaponA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('c8d00bfe', 'RobinSkin.weaponA.MaterialMap.2048')),
+    ],
+
 
     # MARK: Roxy洛克茜
     #IB
@@ -12122,10 +12828,42 @@ def _load_config():
         return {}
 
 
+_CONFIG_HELP = {
+    'window_geometry': '窗口大小和位置（程序自动记录）',
+    'window_zoomed': '上次退出时是否最大化（程序自动记录）',
+    'default_folder': '默认修复路径（“选择路径”按钮自动保存）',
+    'use_default': '修复时是否同时处理“默认修复路径”：true / false',
+    'manual_paths': '旧版：手动路径；程序每次启动都会清掉，不保存',
+    'theme': '界面主题：dark = 夜间，light = 日间',
+    'update_gitee_repo': '自动更新用的 Gitee 仓库（用户名/仓库名）',
+    'update_github_repo': '自动更新用的 GitHub 仓库（用户名/仓库名）',
+    'update_auto_start': '启动时自动检查更新：true / false',
+    'update_ignored': '已忽略的版本号，发现这个版本不再提示',
+    'foreign_check': '启动时检查程序目录是否完整：true / false（作者调试用）',
+    'iv_dump_dirs': '索引与顶点修复额外使用的 dump 文件夹列表',
+    'hc_folder': 'Hash 冲突检查的扫描目录',
+    'hc_ignore_hashes': 'Hash 冲突检查手动忽略的 hash 列表',
+    'hc_ignore_ini': 'Hash 冲突检查手动忽略的 ini 文件名列表',
+    'hc_ignore_hash_file': '旧版：忽略 hash 表文件路径（已改为直接填列表）',
+    'hc_ignore_ini_file': '旧版：忽略 ini 表文件路径（已改为直接填列表）',
+    'rf_folder': 'RabbitFX 修复的目标文件夹',
+    'fc_folder': '脸部冲突修复的目标文件夹',
+    'fc_vb_extra': '脸部冲突自定义哈希；每条 [角色名, 字段, hash]，字段是 position_vb / position_wallpaper_vb / blend_vb',
+    'fc_vb_file': '旧版：外部 vb.txt 路径（已改为界面添加）',
+    'fc_preview': '脸部冲突修复只预览，不写文件：true / false',
+    'tx_folder': '贴图光照修复的目标文件夹',
+}
+
+
 def _save_config(cfg):
     try:
+        data = {k: v for k, v in cfg.items()
+                if k not in ('_说明', '_固定尺寸') and not k.startswith('ls_')}
+        help_map = {k: _CONFIG_HELP.get(k, '（未登记说明）') for k in data}
+        out = {'_说明': help_map}
+        out.update(data)
         with open(_config_path(), 'w', encoding='utf-8') as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            json.dump(out, f, ensure_ascii=False, indent=2)
     except OSError as e:
         print('保存设置失败: {}'.format(e))
 
@@ -13300,6 +14038,29 @@ def clean_gui_path(raw):
             pass
     return c
 
+
+# 单个 mod 的 ini 数量上限：达到这个数就当成“多个 mod / 整个 Mods 目录”，拒绝处理
+MAX_SINGLE_MOD_INI = 10
+
+
+def count_mod_ini_files(path):
+    """数一个目录下真正的 mod ini（跳过 DISABLED_ 备份和 desktop.ini）"""
+    root = path if os.path.isdir(path) else os.path.dirname(path)
+    if not root or not os.path.isdir(root):
+        return 0
+    n = 0
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.lower().startswith('disabled')]
+        for fn in files:
+            low = fn.lower()
+            if not low.endswith('.ini'):
+                continue
+            if low.startswith('disabled') or low == 'desktop.ini':
+                continue
+            n += 1
+    return n
+
+
 def resolve_spaced_tokens(tokens):
     """解析拖入片段为真实路径列表。依次尝试：
     原样存在 → URL 解码后存在 → 与后续片段按 1~4 空格拼接（含解码）后存在；
@@ -13467,13 +14228,31 @@ IV_HELP_TEXT = '''索引与顶点修复 —— 使用说明
                  起、ini 里没人 match 的 -> 出 hash + match_first_index = 那一段 的 skip
         只动 ini（备份 .texfmt.bak），掐了哪几笔都打在报告里；分量盖不住就跳过
 
+    六、简 2.5 Hair/Arms 拆分（跟索引修复一起跑；要有简的 dump 参照）
+        简 2.5 把 Hair 拆成 Hair（头发）+ Arms（手和少量配饰）。老 mod 的头发槽
+        里头发和手混在一条 IB 里，只换 hash 不够。
+        版本：只修最新 2.5 hash（3275b812 / 33a09cfe 等）；ini 还是 2.4 旧 hash
+              时跳过，先跑「版本Hash修复」再修（和其他角色一致）。
+        参照：必须有简的 dump（3275b812 头发 + 294a319a 手/领子）；
+              没选/没有参照不修。当前参照不是简时，按 mod 的 hash 自动挑最匹配的
+              简组并报出选中的组名；没有简组不修（和其他角色一样）。
+        做法：按骨骼集合拆 IB（头发 {0-3,26-53,90-126} / 手 {4-25,54-89,127-129}），
+              Blend 复制两份分别套 65 / 61 条表，克隆 Hair 节为 Arms，并改
+              索引段 33780->16986、顶点上限。只认 Jane hair 的 hash，
+              不认文件名；先于 VGX 跑，跑完标记 Blend，VGX 那步不会重复套表。
+        领子：从 Arms dump 推出领子区域（手在两侧、领子在中心），
+              拆完自动删掉原版白领子块。
+        防重复：已有 Jane25_Split_Applied 标记 / Arms 294a319a / Blend 备份 /
+              已套过 65/61 表 -> 跳过，后面的 VGX/贴图格式也不再跑。
+
     这几步一起跑，哪个命中修哪个；都没命中就什么都不做。
 
 两种模式（面板最上面那排按钮切）
 ------------------------------------------------
     索引与顶点修复（默认）
-        上面五类一起跑：骨骼索引、顶点格式、顶点上限、掐笔、网格拆分。
-        按“参照文件夹”里选的那组 dump 走，要先选参照。
+        上面六类一起跑：骨骼索引、顶点格式、顶点上限、掐笔、网格拆分、简 2.5 Hair/Arms 拆分。
+        按“参照文件夹”里选的那组 dump 走的步骤要先选参照；
+        简 2.5 拆分只认 hash、不需要参照，会先跑，跑完把 Blend 标记掉，避免 VGX 重复套表。
         网格拆分没有单独按钮：跑完前面几步会自动接着拆，
         不需要拆的网格会自己跳过；参照组不在拆分名单（铃-原皮 / 铃-泳装）时也跳过。
 
@@ -13949,6 +14728,38 @@ VGX_CHARACTERS = [
                    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 29, 27, 31, 78, 77,
                    89, 88, 94, 95, 92, 96, 93, 98, 99, 100, 101, 102, 103, 97, 105, 104, 110, 113, 114, 111,
                    115, 112, 117, 109, 118, 119, 120, 121, 122, 116, 124, 123],
+    },
+    {
+        'name':   '简 头发 2.4->2.5',
+        # 1.4 -> 2.5 头发 65 条；hashes 同时含旧/新 position。
+        'hashes': ['e7a3b7dc', '33a09cfe'],
+        'old':    [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+                   40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                   90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                   104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                   116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126],
+        'new':    [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                   19, 20, 18, 22, 23, 24, 25, 26, 27, 28, 21, 29, 30, 31,
+                   33, 34, 32, 36, 37, 35, 38, 39, 40, 41, 42, 44, 45, 46,
+                   48, 47, 43, 49, 52, 53, 54, 55, 50, 51,
+                   56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68],
+    },
+    {
+        'name':   '简 手 2.4->2.5',
+        # 2.5 Arms 拆出去后，旧合并骨盘里的手骨 61 条。
+        'hashes': ['82e7c056'],
+        'old':    [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                   18, 19, 20, 21, 22, 23, 24, 25,
+                   54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+                   68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+                   82, 83, 84, 85, 86, 87, 88, 89,
+                   127, 128, 129],
+        'new':    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                   14, 15, 16, 17, 18, 19, 20, 21,
+                   22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+                   36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                   50, 51, 52, 53, 54, 55, 56, 57,
+                   58, 59, 60],
     },
 
 ]
@@ -15662,7 +16473,7 @@ def auto_group_for(target: Path):
 
 
 def set_active_dumps_many(names):
-    """把生效的 dump 限定到多组参照（自动识别时：命中几组就修几组）"""
+    """把生效的 dump 限定到多组参照（自动识别拒绝时清空用）"""
     DUMP_MESHES.clear()
     names = set(names or ())
     if not names:
@@ -20590,6 +21401,1012 @@ def merged_draw_apply(planned, total=None, done0=0):
             iv_progress(done0 + index, total, ini_path.name)
 
 
+class Jane25Fix:
+    MARKER = 'Jane25_Split_Applied'
+
+    POS_HASHES = ('33a09cfe',)
+    TEX_HASHES = ('fa617c9a',)
+    LIM_HASHES = ('74bc0b7f',)
+    BLEND_HASHES = ('e42171df',)
+    IB_HASHES = ('3275b812',)
+
+    ARMS_POS = '82e7c056'
+    ARMS_TEX = '6d482e21'
+    ARMS_LIM = '2b5dc947'
+    ARMS_BLEND = 'd06a9206'
+    ARMS_IB = '294a319a'
+
+    NEW_POS = '33a09cfe'
+    NEW_TEX = 'fa617c9a'
+    NEW_LIM = '74bc0b7f'
+    NEW_BLEND = 'e42171df'
+    NEW_IB = '3275b812'
+
+    BODY_POS = '10050266'
+    BODY_LIM = '0e1c6740'
+
+    # 1.4 -> 2.5 头发 65 条
+    OLD_IDX = list(range(26, 54)) + list(range(90, 127))
+    NEW_IDX = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+               19, 20, 18, 22, 23, 24, 25, 26, 27, 28, 21, 29, 30, 31,
+               33, 34, 32, 36, 37, 35, 38, 39, 40, 41, 42, 44, 45, 46,
+               48, 47, 43, 49, 52, 53, 54, 55, 50, 51,
+               56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68]
+    # 1.4 -> 2.5 手 61 条
+    M65 = dict(zip(OLD_IDX, NEW_IDX))
+    M61 = {}
+    for _o in range(4, 26):
+        M61[_o] = _o - 4
+    for _o in range(54, 90):
+        M61[_o] = _o - 32
+    for _o in range(127, 130):
+        M61[_o] = _o - 69
+    H = set(M61)
+    HR = set(range(0, 4)) | set(range(26, 54)) | set(range(90, 127))
+
+    def __init__(self, target, collar_region=None, dump_meshes=None):
+        self.target = Path(target)
+        self.blend_cache = {}
+        self.ib_cache = {}
+        self.dump_meshes = dump_meshes or {}
+        self.has_jane_dump = self._has_jane_dump(self.dump_meshes)
+        self.collar_region = collar_region or self.region_from_dumps(self.dump_meshes)
+        self.skips = []
+        self.skip_reason = ''
+        self.warnings = []
+
+    @staticmethod
+    def _has_jane_dump(dump_meshes):
+        ibs = {str(info.get('ib_hash', '')).lower()
+               for info in (dump_meshes or {}).values()}
+        return '3275b812' in ibs and '294a319a' in ibs
+
+    @staticmethod
+    def _backup_like(buf):
+        """同名文件里有没有备份/已修标记（和工具其他步骤的 find_backup_like 一致）"""
+        try:
+            names = [p.name for p in buf.parent.iterdir() if p.is_file()]
+        except OSError:
+            return ''
+        stem = buf.stem
+        for name in names:
+            if name == buf.name or not name.startswith(stem):
+                continue
+            upper = name.upper()
+            if 'BACKUP' in upper or 'REMAP_APPLIED' in upper or '_DONE' in upper:
+                return name
+        return ''
+
+    def _dump_fixed(self, rows, positions, used):
+        """没标记时按内容判：mod 的主骨已经和简 Hair dump 对得上，
+        再套 65 表不会更好 -> 判定已修。"""
+        hair = None
+        for info in self.dump_meshes.values():
+            if (str(info.get('ib_hash', '')).lower() == '3275b812'
+                    and info.get('blend_buf') and info.get('position_buf')):
+                hair = info
+                break
+        if not hair or not rows or not positions:
+            return False
+        try:
+            _b, drows = self._read_blend(Path(hair['blend_buf']))
+            data = Path(hair['position_buf']).read_bytes()
+            dpos = [struct.unpack_from('<3f', data, i * 40)
+                    for i in range(len(data) // 40)]
+        except Exception:
+            return False
+        if not drows or not dpos:
+            return False
+        cell = 0.05
+        grid = {}
+        for i, p in enumerate(dpos):
+            grid.setdefault((int(p[0] // cell), int(p[1] // cell), int(p[2] // cell)),
+                            []).append(i)
+
+        def dom(row):
+            w, idx = row
+            k = max(range(4), key=lambda x: w[x])
+            return idx[k]
+
+        pairs = []
+        for v in used:
+            if v >= len(rows) or v >= len(positions):
+                continue
+            p = positions[v]
+            key = (int(p[0] // cell), int(p[1] // cell), int(p[2] // cell))
+            best = None
+            bd = cell * cell
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for di in grid.get((key[0] + dx, key[1] + dy, key[2] + dz), ()):
+                            q = dpos[di]
+                            d = ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+                                 + (p[2] - q[2]) ** 2)
+                            if d < bd:
+                                bd = d
+                                best = di
+            if best is not None:
+                pairs.append((v, best))
+        if len(pairs) < 64:
+            return False
+        before = after = 0
+        for v, di in pairs:
+            m = dom(rows[v])
+            d = dom(drows[di])
+            if m == d:
+                before += 1
+            if self.M65.get(m, m) == d:
+                after += 1
+        n = len(pairs)
+        before /= n
+        after /= n
+        return before >= 0.80 and after <= before + 0.02
+
+    def hairb_hand_count(self, ini_path):
+        """轻量检查：只读 HairB 的 IB/Blend，数手骨顶点，不做整套拆分计划。"""
+        try:
+            text = ini_path.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            return 0
+        if not (any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                    for h in self.POS_HASHES)
+                and any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.IB_HASHES)):
+            return 0
+        lines = text.splitlines(keepends=True)
+        sections = self._parse_sections(lines)
+        resources = self._parse_resources(sections)
+        pos_secs = [s for s in sections if self._sec_hash(s) in self.POS_HASHES]
+        ib_all = [s for s in sections if self._sec_hash(s) in self.IB_HASHES]
+        if not pos_secs or not ib_all:
+            return 0
+        def match_first(sec):
+            v = self._section_kv(sec).get('match_first_index', [None])[0]
+            return int(v) if v and v.strip().isdigit() else None
+        pos_closure = self._own_commandlists(sections, pos_secs)
+        blend_res = []
+        for s in pos_closure:
+            for v in self._section_kv(s).get('vb2', []):
+                v = v.strip()
+                if v and v not in blend_res:
+                    blend_res.append(v)
+        comp = None
+        seen = set()
+        ini_dir = ini_path.parent
+        for r in blend_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                continue
+            try:
+                key = str(p.resolve())
+            except OSError:
+                key = str(p)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                _d, rows = self._read_blend(p)
+            except Exception:
+                continue
+            comp = self._dominant_comp(rows)
+            break
+        if comp is None:
+            return 0
+        total = 0
+        seen = set()
+        for s in ib_all:
+            if match_first(s) in (None, 0):
+                continue
+            for run in self._section_kv(s).get('run', []):
+                nxt = self._find_section(sections, run.split()[0])
+                if not nxt:
+                    continue
+                for v in self._section_kv(nxt).get('ib', []):
+                    v = v.strip()
+                    if not v:
+                        continue
+                    p = self._resolve(ini_dir, v, resources)
+                    if not p or not p.exists():
+                        continue
+                    try:
+                        key = str(p.resolve())
+                    except OSError:
+                        key = str(p)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    try:
+                        si = self._load_ib(p)
+                    except Exception:
+                        continue
+                    if not si or max(si) >= len(comp):
+                        continue
+                    total += sum(1 for vv in set(si) if comp[vv] == 'H')
+        return total
+
+    @classmethod
+    def region_from_dumps(cls, dump_meshes):
+        """从 Arms dump（294a319a）推出领子区域：中心/颈部 = 领子，两侧 = 手。"""
+        if not dump_meshes:
+            return None
+        for info in dump_meshes.values():
+            if str(info.get('ib_hash', '')).lower() != '294a319a':
+                continue
+            pbuf = info.get('position_buf')
+            if not pbuf:
+                continue
+            pbuf = Path(pbuf)
+            if not pbuf.exists():
+                continue
+            folder = pbuf.parent
+            ibs = sorted(folder.glob('*.ib'))
+            if not ibs:
+                continue
+            try:
+                pos = pbuf.read_bytes()
+                n = len(pos) // 40
+                P = [struct.unpack_from('<3f', pos, i * 40) for i in range(n)]
+                data = ibs[0].read_bytes()
+                inds = struct.unpack('<%dI' % (len(data) // 4), data)
+            except Exception:
+                continue
+            if not inds or max(inds) >= len(P):
+                continue
+            parent = {}
+            def find(x):
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+            def union(a, b):
+                ra, rb = find(a), find(b)
+                if ra != rb:
+                    parent[rb] = ra
+            for v in set(inds):
+                parent[v] = v
+            for i in range(0, len(inds), 3):
+                union(inds[i], inds[i + 1])
+                union(inds[i + 1], inds[i + 2])
+            comps = {}
+            for v in set(inds):
+                comps.setdefault(find(v), set()).add(v)
+            collar = []
+            for vs in comps.values():
+                xs = [P[v][0] for v in vs]
+                zs = [P[v][2] for v in vs]
+                cx = sum(xs) / len(xs)
+                cz = sum(zs) / len(zs)
+                if abs(cx) < 0.30 and 1.00 < cz < 1.85:
+                    collar.append((abs(cx), cx, cz, min(zs), max(zs)))
+            if not collar:
+                continue
+            x_max = max(c[0] for c in collar)
+            z_min = min(c[3] for c in collar)
+            z_max = max(c[4] for c in collar)
+            return (max(0.25, x_max + 0.05),
+                    max(0.80, z_min - 0.05),
+                    min(1.95, z_max + 0.05))
+        return None
+
+    # ---------- ini parsing ----------
+    @staticmethod
+    def _parse_sections(lines):
+        heads = []
+        for i, line in enumerate(lines):
+            m = re.match(r'^[ \t]*\[([^\]]+)\][ \t]*(?:\r?\n)?$', line)
+            if m:
+                heads.append((i, m.group(1).strip()))
+        out = []
+        for k, (start, name) in enumerate(heads):
+            end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
+            out.append({'name': name, 'start': start, 'end': end,
+                        'lines': lines[start:end]})
+        return out
+
+    @staticmethod
+    def _section_kv(sec):
+        kv = {}
+        for line in sec['lines'][1:]:
+            line = line.strip()
+            if not line or line.startswith(';'):
+                continue
+            m = re.match(r'([^=\s]+)\s*=\s*(.*?)\s*$', line)
+            if m:
+                kv.setdefault(m.group(1).lower(), []).append(m.group(2))
+        return kv
+
+    @classmethod
+    def _sec_hash(cls, sec):
+        vals = cls._section_kv(sec).get('hash')
+        return vals[0].lower() if vals else None
+
+    @staticmethod
+    def _find_section(sections, name):
+        low = name.strip().lower()
+        for s in sections:
+            if s['name'].strip().lower() == low:
+                return s
+        return None
+
+    @classmethod
+    def _own_commandlists(cls, sections, roots):
+        seen = set()
+        queue = list(roots)
+        while queue:
+            s = queue.pop(0)
+            key = (s['start'], s['end'])
+            if key in seen:
+                continue
+            seen.add(key)
+            for run in cls._section_kv(s).get('run', []):
+                name = run.split()[0] if run.split() else ''
+                nxt = cls._find_section(sections, name)
+                if nxt is not None and (nxt['start'], nxt['end']) not in seen:
+                    queue.append(nxt)
+        return [s for s in sections if (s['start'], s['end']) in seen]
+
+    @staticmethod
+    def _parse_resources(sections):
+        res = {}
+        for s in sections:
+            if not s['name'].strip().lower().startswith('resource'):
+                continue
+            kv = Jane25Fix._section_kv(s)
+            fname = kv.get('filename', [None])[0]
+            if fname is None:
+                continue
+            res[s['name'].strip()] = fname.strip().strip('"')
+        return res
+
+    @staticmethod
+    def _resolve(ini_dir, res_name, resources):
+        fname = resources.get(res_name)
+        if fname is None:
+            for k, v in resources.items():
+                if k.lower() == res_name.lower():
+                    fname = v
+                    break
+        if fname is None:
+            return None
+        return Path(ini_dir) / fname.replace('\\', '/')
+
+    @staticmethod
+    def _suffix_of(name):
+        m = re.search(r'\.(\d+)$', name)
+        return m.group(1) if m else None
+
+    @staticmethod
+    def _sibling(filename, tag, ext):
+        m = re.match(r'^(.*[\\/])?([^\\/]+?)(\.[^.\\/]+)$', filename)
+        if not m:
+            return filename
+        return (m.group(1) or '') + m.group(2) + tag + ext
+
+    # ---------- buffers ----------
+    @staticmethod
+    def _load_ib(path):
+        data = path.read_bytes()
+        return list(struct.unpack('<%dI' % (len(data) // 4), data))
+
+    @staticmethod
+    def _read_blend(path):
+        data = path.read_bytes()
+        if len(data) % 32:
+            raise ValueError('{} not multiple of 32'.format(path))
+        rows = []
+        for i in range(len(data) // 32):
+            rows.append((struct.unpack_from('<4f', data, i * 32),
+                         struct.unpack_from('<4I', data, i * 32 + 16)))
+        return data, rows
+
+    @classmethod
+    def _dominant_comp(cls, rows):
+        comp = []
+        for w, idx in rows:
+            k = max(range(4), key=lambda x: w[x])
+            o = idx[k]
+            if o in cls.H:
+                comp.append('H')
+            elif o in cls.HR:
+                comp.append('R')
+            else:
+                comp.append('?')
+        return comp
+
+    @staticmethod
+    def _remap(data, table):
+        out = bytearray(data)
+        for i in range(len(data) // 32):
+            ii = struct.unpack_from('<4I', data, i * 32 + 16)
+            struct.pack_into('<4I', out, i * 32 + 16, *[table.get(v, v) for v in ii])
+        return bytes(out)
+
+    # ---------- ini edits ----------
+    @staticmethod
+    def _add_limit(text, new_hash, count):
+        pat = re.compile(r'(?im)^(\s*\[[^\]]+\]\s*\n\s*hash\s*=\s*' + new_hash + r'\s*\n)')
+        out = []
+        last = 0
+        for m in pat.finditer(text):
+            body_end = text.find('\n[', m.end())
+            body = text[m.end(): body_end if body_end != -1 else len(text)]
+            if re.search(r'(?im)^\s*override_vertex_count\s*=', body):
+                continue
+            out.append(text[last:m.end()])
+            out.append('override_vertex_count = {}\noverride_byte_stride = 40\n'.format(count))
+            last = m.end()
+        out.append(text[last:])
+        return ''.join(out)
+
+    @staticmethod
+    def _fix_drawcounts(text, counts):
+        lines = text.splitlines(keepends=True)
+        current = None
+        for i, line in enumerate(lines):
+            m = re.match(r'^((?:\s*))(ib\s*=\s*)(\S+)(.*)$', line, re.I)
+            if m:
+                current = m.group(3)
+                continue
+            m = re.match(r'^(\s*drawindexed\s*=\s*)(\d+)(\s*,.*)$', line, re.I)
+            if m and current in counts:
+                lines[i] = m.group(1) + str(counts[current]) + m.group(3)
+        return ''.join(lines)
+
+    def _filter_collar_hands(self, hands, positions):
+        """从 Arms 的手三角里去掉中心/颈部的原版领子块。
+        collar_region 由 Arms dump 推出来：中心 = 领子，两侧 = 手。"""
+        if not self.collar_region or not hands or not positions:
+            return hands, 0
+        xlim, zmin, zmax = self.collar_region
+        if max(hands) >= len(positions):
+            return hands, 0
+        parent = {}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        for v in set(hands):
+            parent[v] = v
+        for i in range(0, len(hands), 3):
+            union(hands[i], hands[i + 1])
+            union(hands[i + 1], hands[i + 2])
+        comps = {}
+        for v in set(hands):
+            comps.setdefault(find(v), set()).add(v)
+        drop = set()
+        for vs in comps.values():
+            xs = [positions[v][0] for v in vs]
+            zs = [positions[v][2] for v in vs]
+            cx = sum(xs) / len(xs)
+            cz = sum(zs) / len(zs)
+            if abs(cx) < xlim and zmin < cz < zmax:
+                drop |= vs
+        if not drop:
+            return hands, 0
+        keep = []
+        removed = 0
+        for i in range(0, len(hands), 3):
+            t = hands[i:i + 3]
+            if all(v in drop for v in t):
+                removed += 1
+            else:
+                keep += t
+        return keep, removed
+
+    # ---------- build one ini ----------
+    def build_ini(self, ini_path: Path):
+        self.skip_reason = ''
+        self.warnings = []
+        if not self.has_jane_dump:
+            return None
+        text = ini_path.read_text(encoding='utf-8', errors='surrogateescape')
+        if self.MARKER in text:
+            self.skip_reason = '已有 {} 标记'.format(self.MARKER)
+            return None
+        if '294a319a' in text:
+            self.skip_reason = '已有 Arms 节（294a319a），判定已拆过'
+            return None
+        if not (any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                    for h in self.POS_HASHES)
+                and any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.IB_HASHES)):
+            return None
+
+        lines = text.splitlines(keepends=True)
+        sections = self._parse_sections(lines)
+        resources = self._parse_resources(sections)
+        ini_dir = ini_path.parent
+
+        pos_secs = [s for s in sections if self._sec_hash(s) in self.POS_HASHES]
+        tex_secs = [s for s in sections if self._sec_hash(s) in self.TEX_HASHES]
+        lim_secs = [s for s in sections if self._sec_hash(s) in self.LIM_HASHES]
+        ib_all = [s for s in sections if self._sec_hash(s) in self.IB_HASHES]
+        if not pos_secs or not ib_all:
+            return None
+
+        def match_first(sec):
+            v = self._section_kv(sec).get('match_first_index', [None])[0]
+            return int(v) if v and v.strip().isdigit() else None
+
+        ib_roots = [s for s in ib_all if match_first(s) in (None, 0)]
+        if not ib_roots:
+            return None
+
+        pos_closure = self._own_commandlists(sections, pos_secs)
+        tex_closure = self._own_commandlists(sections, tex_secs)
+        lim_closure = self._own_commandlists(sections, lim_secs)
+        ib_closure = self._own_commandlists(sections, ib_roots)
+
+        def collect(closure, key):
+            vals = []
+            for s in closure:
+                for v in self._section_kv(s).get(key, []):
+                    v = v.strip()
+                    if v and v not in vals:
+                        vals.append(v)
+            return vals
+
+        blend_res = collect(pos_closure, 'vb2')
+        pos_res = collect(pos_closure, 'vb0')
+        ib_res = collect(ib_closure, 'ib')
+        draws = []
+        for s in pos_closure:
+            for v in self._section_kv(s).get('draw', []):
+                m = re.match(r'(\d+)', v.strip())
+                if m:
+                    draws.append(int(m.group(1)))
+        hair_verts = max(draws) if draws else None
+        if hair_verts is None:
+            for r in pos_res:
+                p = self._resolve(ini_dir, r, resources)
+                if p and p.exists():
+                    hair_verts = p.stat().st_size // 40
+                    break
+        if not hair_verts or not ib_res:
+            return None
+
+        mod_positions = None
+        for r in pos_res:
+            p = self._resolve(ini_dir, r, resources)
+            if p and p.exists() and p.stat().st_size % 40 == 0:
+                data = p.read_bytes()
+                mod_positions = [struct.unpack_from('<3f', data, i * 40)
+                                 for i in range(len(data) // 40)]
+                break
+
+        blend_info = {}
+        for r in blend_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                return None
+            state = self._backup_like(p)
+            if state:
+                self.skip_reason = '{} 已有备份/标记 {}，判定已修过'.format(p.name, state)
+                return None
+            data, rows = self._read_blend(p)
+            comp = self._dominant_comp(rows)
+            if '?' in comp:
+                self.skip_reason = '{} 骨索引不是旧编号（可能已套过表）'.format(p.name)
+                return None
+            blend_info[r] = (p, data, comp, self._suffix_of(r))
+
+        def pick_blend(ib_name):
+            sfx = self._suffix_of(ib_name)
+            if sfx:
+                for br in blend_res:
+                    if self._suffix_of(br) == sfx:
+                        return br
+            if len(blend_res) == 1:
+                return blend_res[0]
+            try:
+                max_idx = max(self._load_ib(self._resolve(ini_dir, ib_name, resources)))
+            except Exception:
+                max_idx = 0
+            for br in blend_res:
+                p = blend_info[br][0]
+                if p.stat().st_size // 32 > max_idx:
+                    return br
+            return blend_res[0] if blend_res else None
+
+        second_hand = 0
+        comp0 = next(iter(blend_info.values()))[2] if blend_info else None
+        second_res = []
+        for s in ib_all:
+            if match_first(s) in (None, 0):
+                continue
+            for run in self._section_kv(s).get('run', []):
+                nxt = self._find_section(sections, run.split()[0])
+                if not nxt:
+                    continue
+                for v in self._section_kv(nxt).get('ib', []):
+                    v = v.strip()
+                    if v and v not in second_res:
+                        second_res.append(v)
+        if comp0:
+            seen_second = set()
+            for r in second_res:
+                p = self._resolve(ini_dir, r, resources)
+                if not p or not p.exists():
+                    continue
+                key = str(p.resolve())
+                if key in seen_second:
+                    continue
+                seen_second.add(key)
+                try:
+                    si = self._load_ib(p)
+                except Exception:
+                    continue
+                if not si or max(si) >= len(comp0):
+                    continue
+                second_hand += sum(1 for v in set(si) if comp0[v] == 'H')
+        if second_hand:
+            self.warnings.append(
+                'HairB 含 {} 个手骨顶点（非标准结构）；工具不修复这种 mod，跳过'.format(second_hand))
+
+        ib_split = {}
+        hands_by_res = {}
+        collar_total = 0
+        for r in ib_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                return None
+            br = pick_blend(r)
+            if br is None or br not in blend_info:
+                return None
+            comp = blend_info[br][2]
+            inds = self._load_ib(p)
+            if not inds or max(inds) >= len(comp):
+                return None
+            if mod_positions:
+                rows_all = self._read_blend(blend_info[br][0])[1]
+                if self._dump_fixed(rows_all, mod_positions, set(inds)):
+                    self.skip_reason = '骨索引和简 dump 一致，判定已修过'
+                    return None
+            hair = []
+            hands = []
+            mixed = 0
+            for i in range(0, len(inds), 3):
+                t = inds[i:i + 3]
+                cs = [comp[v] for v in t]
+                if all(c == 'R' for c in cs):
+                    hair += t
+                elif all(c == 'H' for c in cs):
+                    hands += t
+                else:
+                    mixed += 1
+            if mixed:
+                self.skip_reason = 'IB 里有跨头发/手的三角面，无法按骨骼集合拆'
+                return None
+            hands, collar_removed = self._filter_collar_hands(hands, mod_positions)
+            collar_total += collar_removed
+            ib_split[r] = (p, hair, hands)
+            hands_by_res[r] = len(hands)
+        if not any(hands_by_res.values()):
+            self.skip_reason = '拆完没有手（可能已经拆过）'
+            return None
+
+        for r, (p, data, comp, sfx) in blend_info.items():
+            rows = [struct.unpack_from('<4I', data, i * 32 + 16)
+                    for i in range(len(data) // 32)]
+            if not any(26 <= o <= 53 or 90 <= o <= 126 for ii in rows for o in ii):
+                self.skip_reason = '{} 里没有旧头发编号，判定已套过表'.format(p.name)
+                return None
+
+        blend_arms = {r: r + '_Arms' for r in blend_info}
+        ib_arms = {r: r + '_Arms' for r in ib_res}
+        hair_counts = {r: len(hair) for r, (p, hair, hands) in ib_split.items()}
+        hands_all = dict(hands_by_res)
+        hands_all.update({r + '_Arms': c for r, c in hands_by_res.items()})
+
+        # ---- new ini text ----
+        text2 = text
+        hash_pairs = [(self.POS_HASHES[0], self.NEW_POS),
+                      (self.TEX_HASHES[0], self.NEW_TEX),
+                      (self.LIM_HASHES[0], self.NEW_LIM),
+                      (self.BLEND_HASHES[0], self.NEW_BLEND),
+                      (self.IB_HASHES[0], self.NEW_IB)]
+        for a, b in hash_pairs:
+            text2 = re.sub(r'(?im)^(\s*hash\s*=\s*)' + a + r'(\s*)$',
+                           lambda m, b=b: m.group(1) + b + m.group(2), text2)
+        text2 = re.sub(r'(?im)^(\s*match_first_index\s*=\s*)33780(\s*)$',
+                       r'\g<1>16986\g<2>', text2)
+
+        text2 = self._add_limit(text2, self.NEW_LIM, hair_verts)
+        body_draws = []
+        for s in sections:
+            if self._sec_hash(s) == self.BODY_POS:
+                for v in self._section_kv(s).get('draw', []):
+                    m = re.match(r'(\d+)', v.strip())
+                    if m:
+                        body_draws.append(int(m.group(1)))
+                for run in self._section_kv(s).get('run', []):
+                    nxt = self._find_section(sections, run.split()[0])
+                    if nxt:
+                        for v in self._section_kv(nxt).get('draw', []):
+                            m = re.match(r'(\d+)', v.strip())
+                            if m:
+                                body_draws.append(int(m.group(1)))
+        if body_draws:
+            text2 = self._add_limit(text2, self.BODY_LIM, max(body_draws))
+
+        for r, (p, data, comp, sfx) in blend_info.items():
+            old = resources.get(r)
+            if old:
+                text2 = text2.replace('filename = ' + old,
+                                      'filename = ' + self._sibling(old, '_Hair', '.buf'))
+        for r, (p, hair, hands) in ib_split.items():
+            old = resources.get(r)
+            if old:
+                text2 = text2.replace('filename = ' + old,
+                                      'filename = ' + self._sibling(old, '_Hair', '.ib'))
+        text2 = self._fix_drawcounts(text2, hair_counts)
+
+        extra_res = []
+        for r, (p, data, comp, sfx) in blend_info.items():
+            old = resources.get(r)
+            if old:
+                extra_res.append('\n[{}]\ntype = Buffer\nstride = 32\nfilename = {}\n'.format(
+                    blend_arms[r], self._sibling(old, '_Hands', '.buf')))
+        for r, (p, hair, hands) in ib_split.items():
+            old = resources.get(r)
+            if old and hands_by_res[r]:
+                extra_res.append('\n[{}]\ntype = Buffer\nformat = DXGI_FORMAT_R32_UINT\nfilename = {}\n'.format(
+                    ib_arms[r], self._sibling(old, '_Hands', '.ib')))
+        text2 = text2.rstrip() + '\n' + ''.join(extra_res)
+
+        # ---- clones ----
+        clone_sections = []
+        seen = set()
+        for closure in (pos_closure, tex_closure, lim_closure, ib_closure):
+            for s in closure:
+                key = (s['start'], s['end'])
+                if key not in seen:
+                    seen.add(key)
+                    clone_sections.append(s)
+        clone_sections.sort(key=lambda s: s['start'])
+
+        pos_set = {s['start'] for s in pos_closure}
+        tex_set = {s['start'] for s in tex_closure}
+        lim_set = {s['start'] for s in lim_closure}
+        existing = {s['name'].strip().lower() for s in sections}
+        name_map = {}
+        for s in clone_sections:
+            base = s['name'].strip()
+            new = base + '_Arms'
+            k = 2
+            while new.lower() in existing:
+                new = base + '_Arms{}'.format(k)
+                k += 1
+            existing.add(new.lower())
+            name_map[s['name'].strip()] = new
+        cmd_rename = {k: v for k, v in name_map.items() if k.lower().startswith('commandlist')}
+
+        arms_hash_for = {}
+        for s in clone_sections:
+            if s['start'] in pos_set:
+                arms_hash_for[s['start']] = self.ARMS_POS
+            elif s['start'] in tex_set:
+                arms_hash_for[s['start']] = self.ARMS_TEX
+            elif s['start'] in lim_set:
+                arms_hash_for[s['start']] = self.ARMS_LIM
+            else:
+                arms_hash_for[s['start']] = self.ARMS_IB
+
+        clone_text = []
+        for s in clone_sections:
+            body = ''.join(s['lines'])
+            new_name = name_map[s['name'].strip()]
+            body = re.sub(r'(?m)^([ \t]*)\[' + re.escape(s['name'].strip()) + r'\]',
+                          lambda m: m.group(1) + '[' + new_name + ']', body, count=1)
+            body = re.sub(r'(?im)^(\s*run\s*=\s*)(\S+)(.*)$',
+                          lambda m: (m.group(1) + cmd_rename.get(m.group(2), m.group(2))
+                                     + m.group(3)), body)
+
+            def res_sub(m):
+                key = m.group(2).lower()
+                target = m.group(3)
+                if key == 'vb2' and target in blend_arms:
+                    target = blend_arms[target]
+                elif key == 'ib' and target in ib_arms:
+                    target = ib_arms[target]
+                return m.group(1) + target + m.group(4)
+            body = re.sub(r'(?im)^(\s*(vb2|ib)\s*=\s*)(\S+)(.*)$', res_sub, body)
+            target_hash = arms_hash_for.get(s['start'])
+            if target_hash:
+                body = re.sub(r'(?im)^(\s*hash\s*=\s*)[0-9a-f]{8}(\s*)$',
+                              lambda m, h=target_hash: m.group(1) + h + m.group(2),
+                              body, count=1)
+            if s['start'] in lim_set:
+                body = self._add_limit(body, target_hash, hair_verts)
+            body = self._fix_drawcounts(body, hands_all)
+            clone_text.append(body)
+
+        text2 = text2.rstrip() + '\n' + ''.join(clone_text)
+        text2 = text2.rstrip() + '\n\n; {}\n'.format(self.MARKER)
+
+        writes = []
+        backups = []
+        markers = []
+        for r, (p, data, comp, sfx) in blend_info.items():
+            hair = self._remap(data, self.M65)
+            hands = self._remap(data, self.M61)
+            hp = p.with_name(p.stem + '_Hair.buf')
+            ap = p.with_name(p.stem + '_Hands.buf')
+            writes.append((hp, hair))
+            writes.append((ap, hands))
+            backups.append((p, data))
+            markers.append(hp)
+            markers.append(ap)
+        for r, (p, hair, hands) in ib_split.items():
+            hp = p.with_name(p.stem + '_Hair.ib')
+            writes.append((hp, struct.pack('<%dI' % len(hair), *hair)))
+            if hands:
+                ap = p.with_name(p.stem + '_Hands.ib')
+                writes.append((ap, struct.pack('<%dI' % len(hands), *hands)))
+        return {
+            'ini': ini_path,
+            'orig': text,
+            'new': text2,
+            'writes': writes,
+            'backups': backups,
+            'markers': markers,
+            'hair_verts': hair_verts,
+            'ib_count': len(ib_split),
+            'hands_count': len(hands_by_res),
+            'collar_removed': collar_total,
+            'summary': '{}：头发顶点 {}，IB {} 个，手 {} 个，删领子 {} 三角'.format(
+                ini_path.name, hair_verts, len(ib_split), len(hands_by_res),
+                collar_total),
+        }
+
+    def plan(self):
+        items = []
+        self.skips = []
+        self.warning_items = []
+        for ini in sorted(self.target.rglob('*.ini')):
+            name = ini.name
+            if name.lower().startswith('disabled') or '.bak' in name.lower():
+                continue
+            self.skip_reason = ''
+            try:
+                item = self.build_ini(ini)
+            except Exception:
+                item = None
+            if self.warnings:
+                self.warning_items.append((ini, list(self.warnings)))
+            if item:
+                items.append(item)
+            elif self.skip_reason:
+                self.skips.append((ini, self.skip_reason))
+        return items
+
+    def apply(self, items):
+        import json
+        for item in items:
+            ini = item['ini']
+            # 用工具认的 ini 备份后缀，还原时能退回去
+            ini_bak = ini.with_name(ini.name + '.texfmt.bak')
+            if not ini_bak.exists():
+                ini_bak.write_bytes(ini.read_bytes())
+            for buf, data in item['backups']:
+                bak = buf.with_name(buf.stem + '.vgx_BACKUP.buf')
+                if not bak.exists():
+                    bak.write_bytes(data)
+            created = []
+            for path, data in item['writes']:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                created.append(path)
+            marker_paths = []
+            for buf in item['markers']:
+                mp = buf.with_name(buf.stem + '.vgx_REMAP_APPLIED.empty')
+                mp.write_text('', encoding='utf-8')
+                marker_paths.append(mp)
+            ini.write_text(item['new'], encoding='utf-8', errors='surrogateescape')
+
+            # split_created.json：工具的“还原”照它删新文件
+            manifest = ini.parent / 'split_created.json'
+            try:
+                data = json.loads(manifest.read_text(encoding='utf-8'))
+            except Exception:
+                data = {}
+            files = set(data.get('files') or [])
+            for p in created + marker_paths:
+                try:
+                    rel = str(p.relative_to(ini.parent)).replace('\\', '/')
+                except Exception:
+                    rel = str(p)
+                files.add(rel)
+            data['files'] = sorted(files)
+            manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                encoding='utf-8')
+            print('  [Jane25] {} -> Hair/Arms 已拆'.format(ini))
+        return len(items)
+
+
+def jane_target_state(target):
+    """目标文件夹里的 Jane ini 是旧 hash 还是最新 hash；只修最新。"""
+    new = old = False
+    for ini in Path(target).rglob('*.ini'):
+        name = ini.name.lower()
+        if name.startswith('disabled') or '.bak' in name:
+            continue
+        try:
+            text = ini.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            continue
+        if '3275b812' in text and '33a09cfe' in text:
+            new = True
+        elif any(h in text for h in ('9268a5af', 'e7a3b7dc')):
+            old = True
+    if new:
+        return 'new'
+    if old:
+        return 'old'
+    return None
+
+
+def jane_target_hashes(target):
+    hashes = set()
+    for ini in Path(target).rglob('*.ini'):
+        name = ini.name.lower()
+        if name.startswith('disabled') or '.bak' in name:
+            continue
+        try:
+            text = ini.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            continue
+        hashes |= {m.lower() for m in re.findall(
+            r'(?im)^\s*hash\s*=\s*([0-9a-f]{8})\s*$', text)}
+    return hashes
+
+
+def ensure_jane_reference(target):
+    """简 2.5 修复必须有 dump 参照。当前组不是简时按 mod 的 hash 自动挑最匹配的一组，
+    只报选中的组；没有简组就不修。"""
+    def has_jane(ibs):
+        return '3275b812' in ibs and '294a319a' in ibs
+
+    if has_jane({str(i.get('ib_hash', '')).lower() for i in DUMP_MESHES.values()}):
+        return True
+
+    group_ibs, group_hashes = {}, {}
+    for key, info in ALL_DUMPS.items():
+        group = key[0] if isinstance(key, tuple) else character_of(info)
+        group_ibs.setdefault(group, set()).add(str(info.get('ib_hash', '')).lower())
+        hs = group_hashes.setdefault(group, set())
+        for k in ('ib_hash', 'position_hash', 'blend_hash', 'draw_hash'):
+            v = str(info.get(k) or '').lower()
+            if v:
+                hs.add(v)
+        tex = key[1] if isinstance(key, tuple) else key
+        hs.add(str(tex).lower())
+    cands = [g for g, ibs in group_ibs.items() if has_jane(ibs)]
+    if not cands:
+        print(c('没有简 2.5 的参照 dump（3275b812 + 294a319a），不修复。', Style.YELLOW))
+        return False
+
+    norm = {'e7a3b7dc': '33a09cfe', 'acec29f8': 'fa617c9a',
+            '2d06e785': '74bc0b7f', '8721477f': 'e42171df',
+            '9268a5af': '3275b812'}
+    raw = jane_target_hashes(target)
+    target_hashes = set(raw) | {norm.get(h, h) for h in raw}
+    scored = sorted(cands, key=lambda g: -len(group_hashes.get(g, set()) & target_hashes))
+    chosen = scored[0]
+    set_active_dumps(chosen)
+    print(c('简 2.5：自动选参照组「{}」'.format(chosen), Style.CYAN))
+    return True
+
+
 def apply_fix(target: Path, verdict=True, force_dynamic=False):
     # force_dynamic：调用方已经问过用户「强制修复动态 mod」，这里不再拦
     reason = '' if force_dynamic else unsupported_mod_reason(target)
@@ -21014,8 +22831,63 @@ def run_once(action, target: Path):
     if action == 'restore':
         restore(target)
         return
+
+    # 动态 Jane mod：HairB 有手骨顶点 -> 非标准，强制修复也跳过
+    if (FIX_MODE == 'normal' and unsupported_mod_reason(target)
+            and jane_target_state(target) == 'new'):
+        _j = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+        _count = 0
+        for _ini in sorted(Path(target).rglob('*.ini')):
+            _name = _ini.name.lower()
+            if _name.startswith('disabled') or '.bak' in _name:
+                continue
+            _count = _j.hairb_hand_count(_ini)
+            if _count:
+                break
+        if _count:
+            print(c('- [Jane25] 提示：HairB 含 {} 个手骨顶点（非标准结构）；工具不修复这种 mod，跳过'.format(_count), Style.YELLOW))
+            print(c('结论：HairB 有手骨顶点，非标准结构，不修复；动态强制也跳过。', Style.YELLOW))
+            return
+
+    # 简 2.5：Hair/Arms 拆分（按骨骼集合，不依赖 dump）
+    if (FIX_MODE == 'normal' and not unsupported_mod_reason(target)
+            and jane_target_state(target) == 'old'):
+        print(c('简 2.5：ini 还是旧 hash，先跑「版本Hash修复」；这次不拆。', Style.YELLOW))
+        return
+    if (FIX_MODE == 'normal' and not unsupported_mod_reason(target)
+            and jane_target_state(target) == 'new'):
+        if not ensure_jane_reference(target):
+            print(c('结论：没有简 2.5 参照，未修复。', Style.YELLOW))
+            return
+        jane = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+        jane_items = jane.plan()
+        for _ini, _warns in getattr(jane, 'warning_items', []):
+            for _w in _warns:
+                print(c('- [Jane25] 提示：{}'.format(_w), Style.YELLOW))
+        for _ini, _why in getattr(jane, 'skips', []):
+            print(c('- [Jane25] 跳过：{}'.format(_why), Style.YELLOW))
+        if getattr(jane, 'skips', []):
+            print(c('结论：简 2.5 已处理过，跳过，不重复修。', Style.GREEN))
+            return
+        if jane_items:
+            print()
+            print(c('===== 简 2.5 Hair/Arms 拆分 =====', Style.CYAN))
+            for _item in jane_items:
+                print('- [Jane25] {}'.format(_item['summary']))
+            if not iv_asker().confirm(
+                    '将拆分简 2.5 的 {} 个 ini（改前都会备份）'.format(len(jane_items))):
+                print(c('结论：已取消，这个 mod 没有任何改动。', Style.YELLOW))
+                return
+            n = jane.apply(jane_items)
+            collar = sum(int(it.get('collar_removed') or 0) for it in jane_items)
+            detail = 'Hair/Arms 拆分、65/61 骨表、Arms 节、索引段/上限'
+            if collar:
+                detail += '；删领子 {} 三角'.format(collar)
+            print(c('结论：简 2.5 已修 —— {} 个 ini：{}。'.format(n, detail), Style.GREEN))
+            return
     # 通用脸部修复只看内嵌名单里的 hash，不碰帧缓冲结构，动态 mod 也照修
     force_dynamic = False
+    jane_forced = 0
     reason = '' if FIX_MODE == 'universal' else unsupported_mod_reason(target)
     if reason:
         print()
@@ -21027,6 +22899,28 @@ def run_once(action, target: Path):
             return
         force_dynamic = True
         print(c('已选择强制修复：按普通 mod 的流程往下走。', Style.YELLOW))
+        # Jane 例外：动态 Jane + HairB 干净 + HairA 有手 -> 强制时也拆 Hair/Arms
+        if jane_target_state(target) == 'new' and ensure_jane_reference(target):
+            _jane = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+            _jane_items = _jane.plan()
+            _jane_warns = getattr(_jane, 'warning_items', [])
+            if _jane_warns:
+                for _i, _ws in _jane_warns:
+                    for _w in _ws:
+                        print(c('- [Jane25] 提示：{}'.format(_w), Style.YELLOW))
+                print(c('结论：HairB 有手骨顶点，非标准结构，不修复；动态强制也跳过。', Style.YELLOW))
+                return
+            if _jane_items:
+                print()
+                print(c('===== 简 2.5 Hair/Arms 拆分（强制修复例外）=====', Style.CYAN))
+                for _item in _jane_items:
+                    print('- [Jane25] {}'.format(_item['summary']))
+                if iv_asker().confirm(
+                        '强制修复会先拆分 Jane Hair/Arms 的 {} 个 ini（改前备份）。继续？'.format(len(_jane_items))):
+                    jane_forced = _jane.apply(_jane_items)
+                    print(c('已先拆 Jane Hair/Arms：{} 个 ini。'.format(jane_forced), Style.GREEN))
+                else:
+                    print(c('Jane Hair/Arms 拆分已取消，只做普通强制修复。', Style.YELLOW))
     if FIX_MODE == 'universal':
         apply_universal(target)
     elif FIX_MODE == 'split':
@@ -21047,13 +22941,17 @@ def run_once(action, target: Path):
             print(c('结论：已取消，这个 mod 没有任何改动。', Style.YELLOW))
             return
         if force_dynamic:
-            # 动态 mod 只强制做索引与顶点这一步；拆分仍然跳过（写出来会把其它帧画错）
+            # 动态 mod 的普通网格拆分仍跳过；Jane 例外已在上面单独拆
+            prefix = 'Jane Hair/Arms 已拆 {} 个 ini；'.format(jane_forced) if jane_forced else ''
             if fix.get('changed'):
                 print()
-                print(c('结论：已强制修复索引与顶点 —— VGX {} 个 buf / 顶点格式 {} 个 buf / '
-                        '顶点上限 {} 个 ini / 掐笔 {} 个 ini；网格拆分已跳过。'.format(
-                            fix.get('vgx', 0), fix.get('tex', 0),
+                print(c('结论：已强制修复 —— {}VGX {} 个 buf / 顶点格式 {} 个 buf / '
+                        '顶点上限 {} 个 ini / 掐笔 {} 个 ini；普通网格拆分已跳过。'.format(
+                            prefix, fix.get('vgx', 0), fix.get('tex', 0),
                             fix.get('limit', 0), fix.get('off', 0)), Style.GREEN))
+            elif jane_forced:
+                print(c('结论：{}索引与顶点没有要改的地方；普通网格拆分已跳过。'.format(prefix),
+                        Style.GREEN))
             else:
                 print(c('结论：强制修复没有要改的地方（这个 mod 不需要索引与顶点修复）。',
                         Style.YELLOW))
@@ -21367,7 +23265,8 @@ class IvGuiAsker:
 
 # 索引与顶点修复面板底部那行「注意」，两种模式各一份
 IV_NOTE_IV = (
-    '注意：一次只处理一个 mod 的文件夹，别把整个 Mods 目录拖进来；同一个 buf 不要修两次；'
+    '注意：一次只处理一个 mod 的文件夹，别把整个 Mods 目录拖进来'
+    '（文件夹里 .ini 达到 10 个默认拒绝，可强制继续但有风险）；同一个 buf 不要修两次；'
     'ini 里的 hash 要先跑「版本Hash修复」更新到最新；参照按 dump 里的文件夹分组'
     '（一个文件夹一组，不按角色合并），mod 里的 hash 命中本次这组参照的任意一个才放行，'
     '选错整包不处理。这一步会先做骨骼索引（VGX）+ 顶点格式（texcoord）+ 顶点上限 + 掐笔，'
@@ -21384,12 +23283,1504 @@ IV_NOTE_FACE = (
     '（每顶点 36 -> 48），只动 texcoord buf，骨骼索引（VGX）不碰。')
 
 
+# ================= Hash 冲突检查（内置的「其他工具」） =================
+# 扫描目录下所有 .ini，把同一个 hash 出现在不同 mod（一级子文件夹）里的情况列出来。
+# 只读不写：检查结果只是提示，不代表这些冲突一定会让游戏出错。
+HC_DEFAULT_IGNORE_HASHES = ('ebac056e', '798adba3', 'd9a12c0a')
+HC_INTRO_TEXT = (
+    '选择一个文件夹后点「▶ 开始检查」。\n\n'
+    '· 每个一级子文件夹当作一个 mod；DISABLED_ 开头的文件夹 / ini 会跳过\n'
+    '· 默认忽略 3 个内置 hash（ebac056e / 798adba3 / d9a12c0a）；'
+    '自己加的忽略项在输入框里输入后点「添加」\n'
+    '· 忽略项判断：8 或 16 位十六进制 = hash，.ini 结尾 = ini 文件名\n'
+    '· 检查只提示冲突，不修改任何文件；撞 hash 不等于一定出问题\n'
+    '· 搜索框：空格分隔多个关键词，! 开头表示排除\n')
+
+HC_HELP_TEXT = '''Hash 冲突检查使用说明
+
+一、功能
+检查不同 mod 之间有没有重复使用同一个 hash。只读检查，不修改任何文件。
+撞 hash 不等于一定会出问题：有些 hash 允许共用，有些不允许，需要结合游戏内现象自己判断。
+
+二、使用方法
+1. 「扫描目录」选 Mods 文件夹或任意要检查的目录，也可以把文件夹拖进窗口。
+2. 每个一级子文件夹算一个 mod；DISABLED_ 开头的文件夹 / ini 会跳过。
+3. 点右下角「▶ 开始检查」，结果显示在下方。
+4. 搜索框：空格分隔多个关键词，! 开头表示排除（例如 !露西）。
+5. 「复制结果」把当前显示内容复制到剪贴板；结果太多时只显示前 800 组，用搜索缩小范围。
+
+三、忽略表
+· 默认忽略 3 个内置 hash：ebac056e / 798adba3 / d9a12c0a。
+· 自己添加的忽略项：输入 8 或 16 位十六进制 = 忽略 hash；以 .ini 结尾 = 忽略 ini 文件名（不分大小写）。
+· 添加的项存进 zzz_fix_设置.json，列表里可多选删除或清空。
+· 忽略的 hash 不参与冲突判断；忽略的 ini 不会被扫描。
+
+四、注意
+· 找不到冲突不代表 mod 一定没问题，建议结合游戏内现象判断。
+· 只读检查，不改 ini，也不动缓冲区。
+'''
+
+
+class HashConflictChecker:
+    """扫描某个目录，按一级子文件夹分组，找不同 mod 之间重复的 hash。"""
+
+    def __init__(self):
+        self.hash_table = {}                      # mod -> {hash: 文件路径}
+        self.ignore_hashes = set(HC_DEFAULT_IGNORE_HASHES)
+        self.ignore_ini = set()
+        self.files_scanned = 0
+        self.hash_count = 0
+
+    def load_ignore_lists(self, hashes=None, inis=None):
+        """把设置文件里保存的忽略项读进来（内置默认已在 __init__ 里），返回提示行"""
+        hashes = [str(x).strip() for x in (hashes or []) if str(x).strip()]
+        inis = [str(x).strip() for x in (inis or []) if str(x).strip()]
+        for h in hashes:
+            self.ignore_hashes.add(h.lower())
+        for n in inis:
+            self.ignore_ini.add(n.lower())
+        if hashes or inis:
+            return ['附加忽略：hash {} 项 · ini {} 个'.format(len(hashes), len(inis))]
+        return []
+
+    def _read_ini_hashes(self, ini_file):
+        """从一个 ini 里提取 hash = 值（注释、空行跳过），返回 {hash: 文件路径}"""
+        out = {}
+        try:
+            with open(ini_file, 'r', encoding='utf-8-sig', errors='replace') as f:
+                contents = f.readlines()
+        except OSError:
+            return out
+        for raw in contents:
+            line = raw.lstrip()
+            if not line or line.startswith(';'):
+                continue
+            if ';' in line:
+                line = line.split(';', 1)[0].rstrip()
+            if '=' not in line:
+                continue
+            data = line.split('=')
+            if len(data) != 2:
+                continue
+            key, value = data[0].strip(), data[1].strip()
+            if key.lower() == 'hash' and value and value.lower() not in self.ignore_hashes:
+                out[value] = ini_file
+        return out
+
+    def scan(self, base_dir, progress=None, cancel=None):
+        """扫描目录。取消返回 None；正常返回 {files, hashes, mods, conflicts}"""
+        self.hash_table = {}
+        self.files_scanned = 0
+        self.hash_count = 0
+
+        files = []
+        for root, dirs, names in os.walk(base_dir):
+            dirs[:] = [d for d in dirs if not d.lower().startswith('disabled')]
+            for name in names:
+                low = name.lower()
+                if not low.endswith('.ini') or low.startswith('disabled'):
+                    continue
+                if low in self.ignore_ini:
+                    continue
+                files.append(os.path.join(root, name))
+
+        total = len(files)
+        for i, path in enumerate(files):
+            if cancel is not None and cancel.is_set():
+                return None
+            rel = os.path.relpath(path, base_dir)
+            mod = rel.split(os.sep)[0]
+            got = self._read_ini_hashes(path)
+            if got:
+                self.hash_table.setdefault(mod, {}).update(got)
+                self.hash_count += len(got)
+            self.files_scanned += 1
+            if progress is not None and (i % 20 == 0 or i == total - 1):
+                progress(i + 1, total, os.path.basename(path))
+        if progress is not None:
+            progress(total, total, '')
+        return self._collect_conflicts()
+
+    def _collect_conflicts(self):
+        """按 hash 建反查表，同一 hash 命中多个 mod 就算一组冲突；
+        再按 mod 对聚合，输出结构和原独立工具一致（mod1 / mod2 / details）。"""
+        by_hash = {}
+        for mod, hs in self.hash_table.items():
+            for h, fp in hs.items():
+                by_hash.setdefault(h, {})[mod] = fp
+        pairs = {}
+        for h, mod_files in by_hash.items():
+            if len(mod_files) < 2:
+                continue
+            names = sorted(mod_files)
+            for i in range(len(names)):
+                for j in range(i + 1, len(names)):
+                    a, b = names[i], names[j]
+                    pairs.setdefault((a, b), []).append({
+                        'hash': h,
+                        'file1': mod_files[a],
+                        'file2': mod_files[b],
+                    })
+        conflicts = [{'mod1': a, 'mod2': b,
+                      'details': sorted(ds, key=lambda d: d['hash'])}
+                     for (a, b), ds in sorted(pairs.items())]
+        return {'files': self.files_scanned, 'hashes': self.hash_count,
+                'mods': len(self.hash_table), 'conflicts': conflicts}
+
+    @staticmethod
+    def search(conflicts, query):
+        """关键词过滤：空格分隔，全部命中才保留；! 开头的词表示排除"""
+        terms = [t for t in (query or '').split() if t]
+        if not terms:
+            return list(conflicts)
+        out = []
+        for c in conflicts:
+            content = [c['mod1'], c['mod2']]
+            for d in c['details']:
+                content.extend((d['hash'], d['file1'], d['file2']))
+            text = [str(item).casefold() for item in content]
+            ok = True
+            for term in terms:
+                neg = term.startswith('!')
+                needle = (term[1:] if neg else term).casefold()
+                hit = any(needle in item for item in text)
+                if (neg and hit) or (not neg and not hit):
+                    ok = False
+                    break
+            if ok:
+                out.append(c)
+        return out
+
+
+# ================= RabbitFX 修复（内置的「其他工具」） =================
+# RabbitFX 6.0 之后的格式：旧的 ps-t17 / ps-t18 写法，以及缺 ref 的
+# Resource\RabbitFX\* 写法，要换成新格式。只动 ini，改前按
+# DISABLED_RABBITFXBACKUP_<原文件名> 备份；还原用备份覆盖回去。
+RF_BACKUP_PREFIX = 'DISABLED_RABBITFXBACKUP_'
+RF_RULES = (
+    (r'^\s*ps-t17\s*=\s*resource',
+     r'Resource\\RabbitFX\\GlowMap = ref resource'),
+    (r'^\s*ps-t18\s*=\s*resource',
+     r'Resource\\RabbitFX\\FXMap = ref resource'),
+    (r'^\s*resource\\rabbitfx\\glowmap\s*=\s*resource',
+     r'Resource\\RabbitFX\\GlowMap = ref resource'),
+    (r'^\s*resource\\rabbitfx\\fxmap\s*=\s*resource',
+     r'Resource\\RabbitFX\\FXMap = ref resource'),
+    (r'^\s*resource\\rabbitfx\\diffuse\s*=\s*resource',
+     r'Resource\\RabbitFX\\Diffuse = ref resource'),
+    (r'^\s*resource\\rabbitfx\\lightmap\s*=\s*resource',
+     r'Resource\\RabbitFX\\Lightmap = ref resource'),
+    (r'^\s*resource\\rabbitfx\\materialmap\s*=\s*resource',
+     r'Resource\\RabbitFX\\Materialmap = ref resource'),
+    (r'^\s*resource\\rabbitfx\\stockingmap\s*=\s*resource',
+     r'Resource\\RabbitFX\\Stockingmap = ref resource'),
+)
+RF_COMPILED_RULES = tuple((re.compile(pat, re.IGNORECASE), repl)
+                          for pat, repl in RF_RULES)
+
+RF_HELP_TEXT = '''RabbitFX 修复使用说明
+
+一、功能
+RabbitFX 6.0 之后改了发光资源的写法。旧 mod 里的 ps-t17 / ps-t18，以及 Resource\\RabbitFX\\... 缺少 ref 的写法，需要换成新格式。
+本工具扫描 ini 自动替换，只改 ini，不动缓冲区。
+
+二、会处理
+· ps-t17 = resource  →  Resource\\RabbitFX\\GlowMap = ref resource
+· ps-t18 = resource  →  Resource\\RabbitFX\\FXMap = ref resource
+· Resource\\RabbitFX\\GlowMap / FXMap / Diffuse / Lightmap / Materialmap / Stockingmap 缺 ref 的旧写法  →  对应新格式
+
+三、使用方法
+1. 目标路径选一个 mod 文件夹或整个 Mods 文件夹，也可以把文件夹拖进窗口。
+2. 点右下角「▶ 开始修复」。
+3. 改前自动备份为 DISABLED_RABBITFXBACKUP_原文件名.ini；已有备份则保留最早那份，不覆盖。
+4. 想退回点「↩ 还原」，会用备份覆盖当前 ini。
+
+四、注意
+· 跳过 DISABLED_ 开头和 desktop.ini；备份文件不会被 mod 加载器读取。
+· 建议先跑版本 Hash 修复、索引与顶点修复，再跑这个。
+· 「↩ 还原」会覆盖当前 ini，还原前请确认不需要保留现在的修改。
+'''
+
+
+def _rf_collect_ini(root):
+    """收集要处理的 ini：跳过 DISABLED_ 开头（含本工具自己的备份）和 desktop"""
+    files = []
+    for dirpath, _dirs, names in os.walk(root):
+        for name in names:
+            low = name.lower()
+            if not low.endswith('.ini'):
+                continue
+            if low.startswith('disabled') or low.startswith('desktop'):
+                continue
+            files.append(os.path.join(dirpath, name))
+    return files
+
+
+def rabbitfx_fix(root, progress=None, cancel=None, log=None):
+    """扫描并修复 RabbitFX 旧写法。取消返回 None。"""
+    files = _rf_collect_ini(root)
+    total = len(files)
+    stats = {'scanned': 0, 'fixed_files': 0, 'fixed_lines': 0,
+             'backups': 0, 'kept': 0, 'errors': 0}
+    for i, path in enumerate(files):
+        if cancel is not None and cancel.is_set():
+            return None
+        stats['scanned'] += 1
+        try:
+            with open(path, 'r', encoding='utf-8', errors='surrogateescape',
+                      newline='') as f:
+                lines = f.readlines()
+        except OSError as e:
+            stats['errors'] += 1
+            if log is not None:
+                log('读取失败：{}（{}）'.format(path, e), 'err')
+            continue
+        new_lines = []
+        changed = 0
+        for line in lines:
+            new = line
+            for pat, repl in RF_COMPILED_RULES:
+                if pat.match(line):
+                    new = pat.sub(repl, line, count=1)
+                    break
+            if new != line:
+                changed += 1
+                if log is not None:
+                    log('    {}'.format(line.rstrip('\r\n')), 'gray')
+                    log(' -> {}'.format(new.rstrip('\r\n')), 'ok')
+            new_lines.append(new)
+        if not changed:
+            continue
+        dirpath, filename = os.path.split(path)
+        backup = os.path.join(dirpath, RF_BACKUP_PREFIX + filename)
+        if os.path.exists(backup):
+            # 同一个 ini 修过多次时保留最早那份备份，还原才退得回去
+            stats['kept'] += 1
+            if log is not None:
+                log('已有备份，保留最早那份：{}'.format(
+                    os.path.basename(backup)), 'warn')
+        else:
+            try:
+                shutil.copy2(path, backup)
+                stats['backups'] += 1
+            except OSError as e:
+                stats['errors'] += 1
+                if log is not None:
+                    log('备份失败，跳过这个文件：{}（{}）'.format(path, e), 'err')
+                continue
+        try:
+            with open(path, 'w', encoding='utf-8', errors='surrogateescape',
+                      newline='') as f:
+                f.writelines(new_lines)
+        except OSError as e:
+            stats['errors'] += 1
+            if log is not None:
+                log('写入失败：{}（{}）'.format(path, e), 'err')
+            continue
+        stats['fixed_files'] += 1
+        stats['fixed_lines'] += changed
+        if log is not None:
+            log('✔ 已修复 {}（{} 行）'.format(
+                os.path.relpath(path, root), changed), 'ok')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(path))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
+def rabbitfx_restore(root, progress=None, cancel=None, log=None):
+    """用 DISABLED_RABBITFXBACKUP_*.ini 覆盖回原文件。取消返回 None。"""
+    pairs = []
+    for dirpath, _dirs, names in os.walk(root):
+        for name in names:
+            low = name.lower()
+            if (low.startswith(RF_BACKUP_PREFIX.lower())
+                    and low.endswith('.ini')):
+                pairs.append((dirpath, name))
+    total = len(pairs)
+    stats = {'restored': 0, 'failed': 0}
+    for i, (dirpath, name) in enumerate(pairs):
+        if cancel is not None and cancel.is_set():
+            return None
+        src = os.path.join(dirpath, name)
+        dst = os.path.join(dirpath, name[len(RF_BACKUP_PREFIX):])
+        try:
+            os.replace(src, dst)      # 备份覆盖当前 ini（原工具也是这个行为）
+            stats['restored'] += 1
+            if log is not None:
+                log('↩ 已还原 {}'.format(os.path.basename(dst)), 'ok')
+        except OSError as e:
+            stats['failed'] += 1
+            if log is not None:
+                log('还原失败：{}（{}）'.format(src, e), 'err')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(name))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
+# ================= 脸部冲突修复（内置的「其他工具」） =================
+# 不同角色 mod 共用 position hash 时会互相顶掉（如露西头发 hash 导致简脸部异常）。
+# 修法：把命中 vb 表的 position 节内容迁到角色专属 blend 节，用
+# if DRAW_TYPE == 1 包住绘制行，原 position 节只留 hash 占位。
+# 内置哈希表始终生效；也可以在界面选外部 vb.txt 追加/更新哈希。
+FC_DEFAULT_VB_CONTENT = '''露西
+position_vb: 6c733c84
+position_wallpaper_vb: 39cfd24c,9b4dfd86
+blend_vb: a37c7537,5315f036
+
+青衣
+position_vb: a5783704
+blend_vb: 57c9f0a3
+'''
+FC_HELP_TEXT = '''脸部冲突修复使用说明
+
+一、功能
+修复不同角色的 Mod 互相冲突（导致其他角色面部 / 模型丢失）的问题。
+不同角色共用同一个 position hash 时会互相顶掉，例如露西头发用的 position hash 6c733c84 会让简的脸部异常。
+
+本工具只处理哈希表中列出的哈希（内置表 + 界面添加的项，相当于原来的 vb.txt）：把命中条目的 position 节内容迁移到该角色专属的 blend 节，并用 if DRAW_TYPE == 1 包住绘制行；原 position 节只保留 hash 占位，从而解除冲突。
+修复前自动备份；找不到对应 blend 节或 hash 对不上时，不修改文件，只在日志提示。
+
+二、已知冲突
+1. 青衣脸部相关 hash 导致安比脸部异常 —— 共用 draw_vb：9f6aa443
+2. 露西头发相关 hash 导致简脸部异常 —— 共用 draw_vb：5661afc3、position_vb：6c733c84
+
+三、使用方法
+1. 目标路径只选一个 mod 文件夹（.ini 达到 10 个默认拒绝，可强制继续但有风险），或直接把文件夹拖进窗口。
+2. 在「添加哈希」里填角色名、position、blend（背景 / 变体可选），点「添加」；多个 hash 用逗号分隔。
+3. 需要时勾选「只预览，不写入文件」，先看日志确认会改哪些节。
+4. 点右下角「▶ 开始修复」。
+5. 想退回点「↩ 还原」。
+
+四、哈希表
+· 内置哈希表始终生效：露西、青衣。
+· 自己添加的项保存在 zzz_fix_设置.json 的 fc_vb_extra 里，和内置表合并。
+· position = 迁移来源；blend = 迁移目标；背景 / 变体只保留 hash，不迁移内容。
+· 游戏更新后哈希变了：把新 hash 加进列表即可，旧 hash 不用删。
+
+五、备份与还原
+· 修复前自动备份为 原文件名.ini.bak；已有备份则依次用 .bak1、.bak2…，不覆盖旧备份。
+· 「↩ 还原」用最早那份 .bak 覆盖当前 ini，备份文件保留不删。
+· 备份和还原只针对 ini，不动缓冲区。
+
+六、注意
+· 日志里「【查看】」表示有发现，但不需要或不能自动修。
+· 一次只处理一个 mod 文件夹；.ini 达到 10 个默认拒绝，可强制继续但风险自负。
+· 预览模式不会写入任何文件，结果以日志为准。
+'''
+
+FC_POSITION_RE = re.compile(r'Resource\s*(\w+?)\s*Position\b', re.I)
+FC_BLEND_RE = re.compile(r'Resource\s*(\w+?)\s*Blend\b', re.I)
+FC_HASH_RE = re.compile(r'[0-9a-fA-F]{8}')
+FC_POSITION_RE_LOOSE = re.compile(r'Resource.{0,4}?(\w+?)Position\b', re.I | re.S)
+FC_BLEND_RE_LOOSE = re.compile(r'Resource.{0,4}?(\w+?)Blend\b', re.I | re.S)
+
+
+def fc_parse_vb(text, label):
+    """解析哈希表文本，返回 [(角色名, {字段: [hash,...]}), issues]"""
+    chars = []
+    issues = []
+    cur = None
+    for lineno, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith('#') or s.startswith(';'):
+            continue
+        mm = re.match(r'^([^:=]+?)\s*:\s*(.+?)\s*$', s)
+        if mm and mm.group(1).strip().lower().endswith('_vb'):
+            key = mm.group(1).strip().lower()
+            if cur is None:
+                issues.append('{} 第{}行: "{}" 出现在角色名之前，已忽略'.format(label, lineno, key))
+                continue
+            vals = [v.strip() for v in re.split(r'[,，]', mm.group(2)) if v.strip()]
+            for v in vals:
+                if not FC_HASH_RE.fullmatch(v):
+                    issues.append('{} 第{}行: "{}" 不是 8 位十六进制哈希，已忽略'.format(
+                        label, lineno, v))
+                    continue
+                v = v.lower()
+                if v not in cur[1].setdefault(key, []):
+                    cur[1][key].append(v)
+        elif mm and ':' in s:
+            issues.append('{} 第{}行: "{}" 不是 _vb 字段，已忽略'.format(label, lineno, s))
+        else:
+            cur = (s, {})
+            chars.append(cur)
+    return chars, issues
+
+
+FC_VB_KEYS = ('position_vb', 'position_wallpaper_vb', 'blend_vb')
+
+
+def fc_merge_extra(inner, entries):
+    """把界面里添加的 (角色, 字段, hash) 合并进内置哈希表；同名角色合并。"""
+    outer = {}
+    for name, key, h in entries:
+        if key not in FC_VB_KEYS:
+            continue
+        bucket = outer.setdefault(name, {}).setdefault(key, [])
+        if h not in bucket:
+            bucket.append(h)
+    return fc_merge_chars(inner, list(outer.items()))
+
+
+def fc_merge_chars(inner, outer):
+    """内置哈希表始终生效；外部追加新角色，同名角色合并哈希"""
+    merged = []
+    outer_by_name = {name: d for name, d in outer}
+    for name, d in inner:
+        if name in outer_by_name:
+            od = outer_by_name.pop(name)
+            nd = {}
+            for k in set(d) | set(od):
+                nd[k] = list(dict.fromkeys(d.get(k, []) + od.get(k, [])))
+            merged.append((name, nd))
+        else:
+            merged.append((name, d))
+    merged.extend(outer_by_name.items())
+    return merged
+
+
+def fc_parse_ini(text):
+    """按行解析 ini，返回 (行列表, 节列表)"""
+    lines = text.split('\n')
+    headers = [i for i, l in enumerate(lines)
+               if l.lstrip().startswith('[') and ']' in l]
+    sections = []
+    for j, idx in enumerate(headers):
+        end = headers[j + 1] if j + 1 < len(headers) else len(lines)
+        name = lines[idx][lines[idx].find('[') + 1: lines[idx].find(']')].strip()
+        sections.append({'name': name, 'start': idx, 'end': end,
+                         'body': lines[idx + 1: end]})
+    return lines, sections
+
+
+def fc_analyze_body(body):
+    """提取节的顶层键与条件状态，返回 ([(key_lower, key_orig, value)], has_top_if)"""
+    keys = []
+    depth = 0
+    has_top_if = False
+    for line in body:
+        s = line.strip()
+        if not s or s.startswith(';'):
+            continue
+        low = s.lower()
+        if low == 'endif':
+            depth = max(0, depth - 1)
+            continue
+        if low.startswith('else'):
+            continue
+        if low == 'if' or low.startswith('if '):
+            if depth == 0:
+                has_top_if = True
+            depth += 1
+            continue
+        if depth > 0:
+            continue
+        if '=' in s:
+            k, v = s.split('=', 1)
+            keys.append((k.strip().lower(), k.strip(), v.strip()))
+    return keys, has_top_if
+
+
+def fc_extract_all_keys(body):
+    """提取节内全部键（忽略 if/else/endif 结构）"""
+    keys = []
+    seen = set()
+    for line in body:
+        s = line.strip()
+        if not s or s.startswith(';'):
+            continue
+        low = s.lower()
+        if low == 'endif' or low.startswith('else') or low == 'if' or low.startswith('if '):
+            continue
+        if '=' in s:
+            k, v = s.split('=', 1)
+            kl = k.strip().lower()
+            if kl not in seen:
+                seen.add(kl)
+                keys.append((kl, k.strip(), v.strip()))
+    return keys
+
+
+def fc_get_hash(keys):
+    for k, ko, v in keys:
+        if k == 'hash':
+            return v.lower()
+    return None
+
+
+def fc_get_hashes(body):
+    """返回 (当前 hash, [注释掉的 hash 列表])"""
+    active = None
+    commented = []
+    for line in body:
+        s = line.strip()
+        m = re.match(r'^hash\s*=\s*([0-9a-fA-F]{8})', s)
+        if m:
+            active = m.group(1).lower()
+            continue
+        m2 = re.match(r'^;\s*hash\s*=\s*([0-9a-fA-F]{8})', s)
+        if m2:
+            commented.append(m2.group(1).lower())
+    return active, commented
+
+
+def fc_hash_matches(body, hash_set):
+    """实际 hash 或注释 hash 任一命中即算已知"""
+    active, commented = fc_get_hashes(body)
+    if active is not None and active in hash_set:
+        return True
+    return any(c in hash_set for c in commented)
+
+
+def fc_bind_resource(keys, regex, loose_regex=None):
+    for _, _, v in keys:
+        m = regex.search(v)
+        if m:
+            return m.group(1)
+    if loose_regex is not None:
+        for _, _, v in keys:
+            m = loose_regex.search(v)
+            if m:
+                return m.group(1)
+    return None
+
+
+def fc_sec_role(sec_name):
+    m = re.search(r'(Position|Blend)\w*', sec_name, re.I)
+    return m.group(1).lower() if m else None
+
+
+def fc_prefix_from_name(sec_name, keyword):
+    m = re.match(r'TextureOverride\+?(\w+?)' + keyword, sec_name, re.I)
+    if m:
+        return m.group(1)
+    return None
+
+
+def fc_get_prefix(keys, sec_name, allow_blend=False):
+    p = fc_bind_resource(keys, FC_POSITION_RE, FC_POSITION_RE_LOOSE)
+    if p is None:
+        p = fc_prefix_from_name(sec_name, 'Position')
+    if p is None and allow_blend:
+        p = fc_prefix_from_name(sec_name, 'Blend')
+    return p
+
+
+def fc_role_of(body, char_sets):
+    """节命中哪个角色的哪类哈希，返回 (角色索引, 'pos'/'wall'/'blend')"""
+    for i, (_, cs) in enumerate(char_sets):
+        for k in ('pos', 'wall', 'blend'):
+            if fc_hash_matches(body, cs[k]):
+                return i, k
+    return None, None
+
+
+def fc_similarity_warning(h, role, prefix, found_similar, fallback):
+    match = None
+    if role:
+        for (p, r), names in found_similar.items():
+            if r == role and p == prefix:
+                match = names[0]
+                break
+    if match:
+        return 'hash {} 可能是变动的{}哈希（节名与 [{}] 相似），请在 vb.txt 中追加'.format(
+            h, role, match)
+    return fallback
+
+
+def fc_build_merged_block(target_keys_lists):
+    """把 position 节内容组装成新格式块，返回块列表（行列表的列表）"""
+    blocks = []
+    for keys in target_keys_lists:
+        pre, inner, post = [], [], []
+        for k, ko, v in keys:
+            if k == 'hash':
+                continue
+            if k == 'match_priority':
+                if not any(p[0] == k for p in post):
+                    post.append((k, ko, v))
+            elif k in ('handling', 'vb2'):
+                if not any(p[0] == k for p in pre):
+                    pre.append((k, ko, v))
+            else:
+                if not any(p[0] == k for p in inner):
+                    inner.append((k, ko, v))
+        pre.sort(key=lambda t: 0 if t[0] == 'handling' else 1)
+        lines = ['{} = {}'.format(ko, v) for _, ko, v in pre]
+        if inner:
+            lines.append('if DRAW_TYPE == 1')
+            lines += ['{} = {}'.format(ko, v) for _, ko, v in inner]
+            lines.append('endif')
+        lines += ['{} = {}'.format(ko, v) for _, ko, v in post]
+        blocks.append(lines)
+    seen = set()
+    out = []
+    for b in blocks:
+        key = tuple(b)
+        if key not in seen:
+            seen.add(key)
+            out.append(b)
+    return out
+
+
+def fc_find_blend_section(sections, prefix, blend_hashes):
+    """找目标 blend 节：名字匹配优先，其次 hash 匹配，其次 vb2 绑定"""
+    best, best_score = None, -1.0
+    for sec in sections:
+        if not sec['name'].lower().startswith('textureoverride'):
+            continue
+        keys, _ = fc_analyze_body(sec['body'])
+        if not keys:
+            continue
+        name_low = sec['name'].lower()
+        if fc_bind_resource(keys, FC_POSITION_RE, FC_POSITION_RE_LOOSE):
+            continue
+        binds_blend = fc_bind_resource(keys, FC_BLEND_RE, FC_BLEND_RE_LOOSE)
+        score = 0.0
+        if prefix and 'blend' in name_low and prefix.lower() in name_low:
+            score += 2.0
+        if fc_hash_matches(sec['body'], blend_hashes):
+            score += 1.0
+        if binds_blend:
+            score += 0.5
+        if score <= 0:
+            continue
+        if score == best_score and best is not None:
+            _, best_keys = fc_analyze_body(best['body'])
+            _, cur_keys = fc_analyze_body(sec['body'])
+            if len(cur_keys) < len(best_keys):
+                best = sec
+            continue
+        if score > best_score:
+            best, best_score = sec, score
+    return best
+
+
+def fc_keep_hash_only(body):
+    """position 节空壳化：只保留 hash 行与注释行"""
+    keep = []
+    for line in body:
+        s = line.strip()
+        if not s or s.startswith(';'):
+            keep.append(line)
+            continue
+        if s.lower().startswith('hash'):
+            keep.append(line)
+    return keep
+
+
+def fc_split_if_blocks(body):
+    """拆分为 (保留行, if 块列表)"""
+    keep = []
+    blocks = []
+    depth = 0
+    cur = None
+    for line in body:
+        s = line.strip().lower()
+        if s == 'endif':
+            if cur is not None:
+                cur.append(line)
+                depth -= 1
+                if depth == 0:
+                    blocks.append(cur)
+                    cur = None
+            continue
+        if s == 'if' or s.startswith('if '):
+            if depth == 0:
+                cur = [line]
+                depth = 1
+            elif cur is not None:
+                cur.append(line)
+                depth += 1
+            continue
+        if s.startswith('else') and cur is not None:
+            cur.append(line)
+            continue
+        if cur is not None:
+            cur.append(line)
+            continue
+        keep.append(line)
+    if cur:
+        blocks.append(cur)
+    return keep, blocks
+
+
+def fc_is_draw_type_block(blk):
+    return bool(blk and blk[0].strip().lower().startswith('if')
+                and 'draw_type' in blk[0].strip().lower())
+
+
+def fc_vb0_wrapped_correctly(blk):
+    stack = []
+    for line in blk:
+        s = line.strip().lower()
+        if s == 'if' or s.startswith('if '):
+            stack.append('draw_type' in s)
+        elif s == 'endif':
+            if stack:
+                stack.pop()
+        elif re.match(r'^\s*vb0\s*=', s, re.I):
+            if not stack or not stack[-1]:
+                return False
+    return True
+
+
+def fc_needs_draw_type(blk):
+    if not any(re.match(r'^\s*vb0\s*=', l, re.I) for l in blk):
+        return False
+    return not fc_vb0_wrapped_correctly(blk)
+
+
+def fc_normalize_block(blk):
+    if not blk:
+        return []
+    if fc_is_draw_type_block(blk):
+        inner = blk[1:-1]
+        if not inner:
+            return blk
+        if inner[0].strip().lower().startswith('if'):
+            return fc_wrap_vb0_with_draw_type(inner)
+        return blk
+    return fc_wrap_vb0_with_draw_type(blk)
+
+
+def fc_wrap_vb0_with_draw_type(blk):
+    """旧方法 if 块内部用 if DRAW_TYPE == 1 包住 vb0 / draw"""
+    if not blk:
+        return []
+    out = [blk[0]]
+    outer = []
+    inner = []
+    wrapped = False
+    depth = 0
+    for line in blk[1:]:
+        s = line.strip()
+        low = s.lower()
+        if low == 'if' or low.startswith('if '):
+            depth += 1
+            (inner if wrapped else outer).append(line)
+            continue
+        if low == 'endif':
+            if depth > 0:
+                depth -= 1
+                (inner if wrapped else outer).append(line)
+                continue
+            break
+        if depth == 0 and re.match(r'^\s*(vb0|draw)\s*=', s, re.I):
+            wrapped = True
+            inner.append(line)
+        elif depth == 0:
+            outer.append(line)
+        else:
+            (inner if wrapped else outer).append(line)
+    out.extend(outer)
+    if wrapped:
+        out.append('if DRAW_TYPE == 1')
+        out.extend(inner)
+        out.append('endif')
+    out.append(blk[-1])
+    return out
+
+
+def fc_build_new_blend_body(blend, blk):
+    keep, blocks = fc_split_if_blocks(blend['body'])
+    new_body = list(keep)
+    new_body.extend(blk)
+    for blk0 in blocks:
+        if fc_needs_draw_type(blk0):
+            new_body.extend(fc_normalize_block(blk0))
+        else:
+            new_body.extend(blk0)
+    if blk and blend['body'] and not blend['body'][-1].strip():
+        new_body.append('')
+    return new_body
+
+
+def fc_find_upgrade_targets(sections, blend_hashes):
+    targets = []
+    for sec in sections:
+        if not sec['name'].lower().startswith('textureoverride'):
+            continue
+        if 'blend' not in sec['name'].lower():
+            continue
+        keys, _ = fc_analyze_body(sec['body'])
+        if not keys:
+            continue
+        binds_blend = fc_bind_resource(keys, FC_BLEND_RE, FC_BLEND_RE_LOOSE)
+        if not fc_hash_matches(sec['body'], blend_hashes) and not binds_blend:
+            continue
+        _, blocks = fc_split_if_blocks(sec['body'])
+        if any(fc_needs_draw_type(b) for b in blocks):
+            targets.append(sec)
+    return targets
+
+
+def fc_fix_file(path, chars, apply=True):
+    """修复单个 ini。返回 (modified, report, warns, old_fixed)"""
+    report = []
+    warns = []
+    with open(path, 'rb') as f:
+        raw_bytes = f.read()
+    has_bom = raw_bytes.startswith(b'\xef\xbb\xbf')
+    raw = raw_bytes.decode('utf-8-sig', errors='replace')
+    eol = '\r\n' if '\r\n' in raw else '\n'
+    text = raw.replace('\r\n', '\n').replace('\r', '\n')
+    lines, sections = fc_parse_ini(text)
+
+    char_sets = []
+    for name, d in chars:
+        cs = {'pos': set(), 'wall': set(), 'blend': set()}
+        for key, hs in d.items():
+            if 'blend' in key:
+                cs['blend'].update(hs)
+            elif key == 'position_vb':
+                cs['pos'].update(hs)
+            else:
+                cs['wall'].update(hs)
+        char_sets.append((name, cs))
+    pos_hashes = set().union(*(cs['pos'] for _, cs in char_sets))
+    wallpaper_hashes = set().union(*(cs['wall'] for _, cs in char_sets))
+    blend_hashes = set().union(*(cs['blend'] for _, cs in char_sets))
+    all_sets = pos_hashes | wallpaper_hashes | blend_hashes
+
+    info = {}
+    for sec in sections:
+        if not sec['name'].lower().startswith('textureoverride'):
+            continue
+        keys, has_top_if = fc_analyze_body(sec['body'])
+        all_keys = fc_extract_all_keys(sec['body'])
+        active, commented = fc_get_hashes(sec['body'])
+        info[id(sec)] = {
+            'keys': keys, 'all_keys': all_keys, 'has_top_if': has_top_if,
+            'active': active, 'commented': commented,
+            'h': active or (commented[0] if commented else None),
+            'has_vb0': (any(k == 'vb0' for k, _, _ in keys)
+                        or any(k == 'vb0' for k, _, _ in all_keys)),
+            'has_vb2': (any(k == 'vb2' for k, _, _ in keys)
+                        or any(k == 'vb2' for k, _, _ in all_keys)),
+        }
+
+    found_similar = {}
+    for sec in sections:
+        iv = info.get(id(sec))
+        if iv is None or not fc_hash_matches(sec['body'], all_sets):
+            continue
+        role = fc_sec_role(sec['name'])
+        p = fc_get_prefix(iv['all_keys'], sec['name'], allow_blend=True)
+        if role and p:
+            found_similar.setdefault((p, role), []).append(sec['name'])
+
+    sec_view = []
+    for sec in sections:
+        iv = info.get(id(sec))
+        if iv is None or not iv['h']:
+            continue
+        role = fc_sec_role(sec['name'])
+        if role not in ('position', 'blend'):
+            continue
+        sec_view.append((fc_get_prefix(iv['all_keys'], sec['name'], allow_blend=True),
+                         role, iv['h'], sec['name'], sec['body']))
+
+    for _, cs in char_sets:
+        pos_ok = [v for v in sec_view if v[1] == 'position'
+                  and fc_hash_matches(v[4], cs['pos'] | cs['wall'])]
+        blend_ok = [v for v in sec_view if v[1] == 'blend'
+                    and fc_hash_matches(v[4], cs['blend'])]
+        if pos_ok and not blend_ok:
+            for p, role, h, name, body in sec_view:
+                if role == 'blend' and not fc_hash_matches(body, cs['blend']):
+                    base = next((v[3] for v in pos_ok if v[0] == p), None)
+                    if base:
+                        warns.append('找到 position 哈希但未找到对应 blend 哈希：hash {}（节名与 [{}] 相似）可能已变动，请在 vb.txt 中追加'.format(h, base))
+                        break
+        elif blend_ok and not pos_ok:
+            for p, role, h, name, body in sec_view:
+                if role == 'position' and not fc_hash_matches(body, cs['pos'] | cs['wall']):
+                    base = next((v[3] for v in blend_ok if v[0] == p), None)
+                    if base:
+                        warns.append('找到 blend 哈希但未找到对应 position 哈希：hash {}（节名与 [{}] 相似）可能已变动，请在 vb.txt 中追加'.format(h, base))
+                        break
+
+    has_unfixed = False
+    for sec, iv in ((s, info.get(id(s))) for s in sections):
+        if (iv is None or 'blend' in sec['name'].lower()
+                or iv['has_top_if'] or not iv['has_vb0']):
+            continue
+        if fc_hash_matches(sec['body'], all_sets):
+            has_unfixed = True
+            break
+
+    fix_targets = {}
+    wall_sections = []
+    old_fixed = []
+    noticed = False
+
+    for sec in sections:
+        iv = info.get(id(sec))
+        if iv is None:
+            continue
+        keys, has_top_if = iv['keys'], iv['has_top_if']
+        all_keys, h = iv['all_keys'], iv['h']
+        if not keys and not all_keys:
+            continue
+        prefix = fc_get_prefix(keys, sec['name'])
+        ci, ck = fc_role_of(sec['body'], char_sets)
+        if not iv['has_vb0']:
+            if (iv['has_vb2'] and h and not noticed and has_unfixed
+                    and ci is None):
+                noticed = True
+                warns.append(fc_similarity_warning(
+                    h, fc_sec_role(sec['name']),
+                    fc_get_prefix(keys, sec['name'], allow_blend=True),
+                    found_similar,
+                    '存在不在 vb.txt 中的哈希（可能已变动），未处理；请在 vb.txt 中追加'))
+            continue
+        if has_top_if:
+            if ck == 'wall':
+                wall_sections.append((sec, prefix, all_keys, ci))
+            elif ck == 'pos':
+                old_fixed.append((sec, h, ci))
+            elif ck == 'blend':
+                pass
+            continue
+        key = (ci, prefix)
+        if ck == 'pos':
+            fix_targets.setdefault(key, []).append((sec, keys))
+        elif ck == 'wall':
+            wall_sections.append((sec, prefix, keys, ci))
+        elif ck == 'blend':
+            if 'blend' in sec['name'].lower():
+                pass
+            else:
+                fix_targets.setdefault(key, []).append((sec, keys))
+        elif (h and not noticed and has_unfixed
+              and ci is None):
+            noticed = True
+            warns.append(fc_similarity_warning(
+                h, fc_sec_role(sec['name']), prefix, found_similar,
+                '存在不在 vb.txt 中的哈希（可能已变动），未处理；请在 vb.txt 中追加'))
+
+    upgrade_targets = []
+    if not fix_targets and not wall_sections and not old_fixed:
+        upgrade_targets = fc_find_upgrade_targets(sections, blend_hashes)
+        if not upgrade_targets:
+            return False, report, warns, old_fixed
+
+    pending = {}
+
+    def _add_pending(key, keys=None, blocks=None, sec=None, source=''):
+        p = pending.setdefault(key, {'keysets': [], 'blocks': [], 'sections': []})
+        if keys is not None:
+            p['keysets'].append(keys)
+        if blocks:
+            p['blocks'].extend(blocks)
+        if sec is not None:
+            p['sections'].append((sec, source))
+
+    for key, tgts in fix_targets.items():
+        for sec, keys in tgts:
+            _add_pending(key, keys=keys, sec=sec)
+    for sec, h, ci in old_fixed:
+        prefix = fc_get_prefix(info[id(sec)]['all_keys'], sec['name'])
+        if prefix is None:
+            continue
+        _, blocks = fc_split_if_blocks(sec['body'])
+        if not blocks:
+            continue
+        _add_pending((ci, prefix),
+                     blocks=[fc_normalize_block(b) for b in blocks],
+                     sec=sec, source='[旧方法] ')
+
+    if not pending and not wall_sections and not upgrade_targets:
+        return False, report, warns, old_fixed
+
+    replacements = {}
+    converted_names = set()
+
+    for sec in upgrade_targets:
+        replacements[sec['start']] = fc_build_new_blend_body(sec, [])
+        report.append('  升级 [{}]：为旧方法迁移的 if 块补上新方法 if DRAW_TYPE == 1'.format(
+            sec['name']))
+    failed_prefixes = set()
+    for (ci, prefix), p in pending.items():
+        blend_set = char_sets[ci][1]['blend']
+        blend = fc_find_blend_section(sections, prefix, blend_set)
+        if blend is None:
+            warns.append('前缀 {}：未找到对应 Blend 节，迁移未执行，保持原配置'.format(prefix))
+            failed_prefixes.add((ci, prefix))
+            continue
+        orig_keys, _ = fc_analyze_body(blend['body'])
+        blend_hash = fc_get_hash(orig_keys)
+        if not fc_hash_matches(blend['body'], blend_set):
+            warns.append('Blend hash {} 与 vb.txt 不一致，迁移未执行，保持原配置（请在 vb.txt 中追加该哈希）'.format(blend_hash))
+            failed_prefixes.add((ci, prefix))
+            continue
+        new_body = fc_build_new_blend_body(blend, [])
+        for blk in (fc_build_merged_block(p['keysets']) if p['keysets'] else []):
+            new_body.extend(blk)
+        for blk0 in p['blocks']:
+            new_body.extend(blk0)
+        for sec, source in p['sections']:
+            replacements[sec['start']] = fc_keep_hash_only(sec['body'])
+            converted_names.add(sec['name'])
+            _a, _c = fc_get_hashes(sec['body'])
+            h = _a or (_c[0] if _c else None)
+            if source.startswith('[旧方法]'):
+                report.append('  [旧方法] 将 [{}] 的 if 块迁移至 [{}]，原节仅保留 hash'.format(
+                    sec['name'], blend['name']))
+            else:
+                report.append('  将 [{}] hash={} 的内容移入 [{}]，原节仅保留 hash'.format(
+                    sec['name'], h, blend['name']))
+        replacements[blend['start']] = new_body
+
+    old_fixed = [(s, h, ci) for s, h, ci in old_fixed if s['name'] not in converted_names]
+
+    for sec, prefix, keys, ci in wall_sections:
+        if (ci, prefix) in failed_prefixes:
+            warns.append('前缀 {} 迁移失败，[{}] 保持原配置'.format(prefix, sec['name']))
+            continue
+        replacements[sec['start']] = fc_keep_hash_only(sec['body'])
+        report.append('  背景/变体节 [{}] hash={}：仅保留 hash（内容不迁移）'.format(
+            sec['name'], fc_get_hash(keys)))
+
+    if not replacements:
+        return False, report, warns, old_fixed
+
+    out = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        if i in replacements:
+            out.append(lines[i])
+            out.extend(replacements[i])
+            i = next((s['end'] for s in sections if s['start'] == i), i + 1)
+            continue
+        out.append(lines[i])
+        i += 1
+    new_text = eol.join(out)
+
+    if new_text == text:
+        return False, report, warns, old_fixed
+
+    if apply:
+        bak = path + '.bak'
+        k = 1
+        while os.path.exists(bak):
+            bak = path + '.bak{}'.format(k)
+            k += 1
+        shutil.copy2(path, bak)
+        with open(path, 'w', encoding='utf-8-sig' if has_bom else 'utf-8',
+                  newline='') as f:
+            f.write(new_text)
+        report.insert(0, '已修复并备份为 {}'.format(os.path.basename(bak)))
+    else:
+        report.insert(0, '（预览）需要修改，未写入文件')
+    return True, report, warns, old_fixed
+
+
+def _fc_collect_ini(root):
+    files = []
+    for dirpath, _dirs, names in os.walk(root):
+        for name in sorted(names):
+            low = name.lower()
+            if not low.endswith('.ini'):
+                continue
+            if low.startswith('disabled'):
+                continue
+            files.append(os.path.join(dirpath, name))
+    return files
+
+
+def faceconflict_fix(root, extra_entries=None, apply=True, progress=None,
+                     cancel=None, log=None):
+    """扫描并修复脸部/模型冲突。取消返回 None。"""
+    inner, issues = fc_parse_vb(FC_DEFAULT_VB_CONTENT, '内置默认')
+    chars = fc_merge_extra(inner, extra_entries or [])
+    for msg in issues:
+        if log is not None:
+            log(msg, 'warn')
+    files = _fc_collect_ini(root)
+    total = len(files)
+    stats = {'files': 0, 'fixed': 0, 'preview': 0, 'noticed': 0,
+             'errors': 0, 'backups': 0}
+    for i, path in enumerate(files):
+        if cancel is not None and cancel.is_set():
+            return None
+        stats['files'] += 1
+        try:
+            modified, report, warns, old_fixed = fc_fix_file(path, chars, apply)
+        except Exception as e:
+            stats['errors'] += 1
+            if log is not None:
+                log('处理失败：{}（{}）'.format(path, e), 'err')
+            continue
+        if modified:
+            if apply:
+                stats['fixed'] += 1
+                stats['backups'] += 1
+                if log is not None:
+                    log('【修复】{}'.format(path), 'ok')
+            else:
+                stats['preview'] += 1
+                if log is not None:
+                    log('【预览】{}'.format(path), 'warn')
+        elif report or warns or old_fixed:
+            stats['noticed'] += 1
+            if log is not None:
+                log('【查看】{}'.format(path), 'accent')
+        else:
+            if progress is not None and (i % 20 == 0 or i == total - 1):
+                progress(i + 1, total, os.path.basename(path))
+            continue
+        if log is not None:
+            for ln in report:
+                log('  ' + ln, 'gray')
+            for ln in warns:
+                log('  ⚠ ' + ln, 'warn')
+            for sec, h, _ci in old_fixed:
+                log('  ℹ 旧方法已修复节（未改动）: [{}] hash={}'.format(
+                    sec['name'], h or '?'), 'gray')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(path))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
+def faceconflict_restore(root, progress=None, cancel=None, log=None):
+    """用最早那份 .ini.bak / .ini.bakN 覆盖回原 ini（备份本身保留）。"""
+    groups = {}
+    for dirpath, _dirs, names in os.walk(root):
+        for name in names:
+            m = re.match(r'^(.*\.ini)\.bak(\d*)$', name, re.I)
+            if not m:
+                continue
+            original = os.path.join(dirpath, m.group(1))
+            idx = int(m.group(2) or 0)
+            groups.setdefault(original, []).append((idx, os.path.join(dirpath, name)))
+    items = sorted(groups.items())
+    total = len(items)
+    stats = {'restored': 0, 'failed': 0}
+    for i, (original, backups) in enumerate(items):
+        if cancel is not None and cancel.is_set():
+            return None
+        backups.sort(key=lambda t: t[0])
+        src = backups[0][1]
+        try:
+            shutil.copy2(src, original)
+            stats['restored'] += 1
+            if log is not None:
+                log('↩ 已还原 {}（用 {}）'.format(
+                    os.path.basename(original), os.path.basename(src)), 'ok')
+        except OSError as e:
+            stats['failed'] += 1
+            if log is not None:
+                log('还原失败：{}（{}）'.format(original, e), 'err')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(original))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
+# ================= 贴图光照修复（内置的「其他工具」） =================
+# 旧 mod 用 ps-t3/4/5/6 槽位替换贴图，SlotFix 新格式要换成
+# Resource\ZZMI\Diffuse / NormalMap / LightMap / MaterialMap，并补
+# run = CommandList\ZZMI\SetTextures。顺带处理仰视光照变暗 / 阴影线条
+# 与槽位格式导致的贴图错乱。
+TX_BACKUP_PREFIX = 'disabled_beifen_'
+TX_HELP_TEXT = '''贴图光照修复使用说明
+
+一、功能
+修复旧 mod 的槽位贴图写法，适配 SlotFix 新格式。
+用于解决仰视时光照变暗或出现阴影线条，以及非 XXMI 用户因槽位格式导致的贴图错乱。
+只改 ini，不动缓冲区。
+
+二、会处理
+· ps-t3 → Resource\\ZZMI\\Diffuse = ref ...
+· ps-t4 → Resource\\ZZMI\\NormalMap = ref ...
+· ps-t5 → Resource\\ZZMI\\LightMap = ref ...
+· ps-t6 → Resource\\ZZMI\\MaterialMap = ref ...
+· 需要时补 run = CommandList\\ZZMI\\SetTextures
+· 注释掉 if ps-t7 == 1 与 if $censor == 0 的旧分支
+
+三、使用方法
+1. 目标路径只选一个 mod 文件夹（.ini 达到 10 个默认拒绝，可强制继续但有风险），也可以把文件夹拖进窗口。
+2. 点右下角「▶ 开始修复」。
+3. 改前自动备份为 disabled_beifen_原文件名.ini（已有则 _1、_2…）。
+4. 想退回点「↩ 还原」，用最早那份备份覆盖当前 ini，备份文件保留。
+
+四、注意
+· 跳过文件名含 disabled / Materia / SlotFix / RabbitFX 的 ini。
+· 跳过名字含 SlotFix / RabbitFX 的文件夹。
+· XXMI 自带 SlotFix 支持，不需要再装 SlotFix 插件；非 XXMI 用户需要装。
+· 建议先跑版本 Hash 修复、索引与顶点修复，再跑这个。
+· 还原会覆盖当前 ini，还原前请确认不需要保留现在的修改。
+'''
+
+
+def _tx_backup_name(path, index=None):
+    """备份路径：disabled_beifen_原名.ini / disabled_beifen_原名_1.ini …"""
+    folder = os.path.dirname(path)
+    base = os.path.splitext(os.path.basename(path))[0]
+    if index is None:
+        return os.path.join(folder, TX_BACKUP_PREFIX + base + '.ini')
+    return os.path.join(folder, TX_BACKUP_PREFIX + base + '_{}.ini'.format(index))
+
+
+def _tx_list_ini(root):
+    """收集要处理的 ini：跳过 SlotFix / RabbitFX 目录和相关 ini"""
+    files = []
+    for dirpath, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs
+                   if 'slotfix' not in d.lower() and 'rabbitfx' not in d.lower()]
+        for name in names:
+            low = name.lower()
+            if not low.endswith('.ini'):
+                continue
+            if ('disabled' in low or 'materia' in low
+                    or 'slotfix' in low or 'rabbitfx' in low):
+                continue
+            if name in ('SlotFix.ini', 'RabbitFX.ini'):
+                continue
+            files.append(os.path.join(dirpath, name))
+    return files
+
+
+def _tx_comment_blocks(lines):
+    """处理 if ps-t7 == 1 / if $censor == 0 的旧分支（和原工具一致）"""
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        if line.strip().startswith(';'):
+            i += 1
+            continue
+        if 'if ps-t7 == 1' in line:
+            if_start = i
+            stack = []
+            else_idx = None
+            endif_idx = None
+            j = i
+            while j < n:
+                l = lines[j]
+                l_strip = l.strip()
+                if l_strip.startswith('if '):
+                    stack.append('if')
+                if l_strip.startswith('else') and len(stack) == 1 and else_idx is None:
+                    else_idx = j
+                if l_strip.startswith('endif'):
+                    if stack:
+                        stack.pop()
+                    if len(stack) == 0:
+                        endif_idx = j
+                        break
+                j += 1
+            if else_idx is not None and endif_idx is not None:
+                for k in range(if_start, else_idx + 1):
+                    if not lines[k].strip().startswith(';'):
+                        lines[k] = ';' + lines[k]
+                if not lines[endif_idx].strip().startswith(';'):
+                    lines[endif_idx] = ';' + lines[endif_idx]
+                i = endif_idx + 1
+                continue
+        if 'if $censor == 0' in line:
+            if_start = i
+            stack = []
+            else_idx = None
+            endif_idx = None
+            j = i
+            while j < n:
+                l = lines[j]
+                l_strip = l.strip()
+                if l_strip.startswith('if '):
+                    stack.append('if')
+                if l_strip.startswith('else') and len(stack) == 1 and else_idx is None:
+                    else_idx = j
+                if l_strip.startswith('endif'):
+                    if stack:
+                        stack.pop()
+                    if len(stack) == 0:
+                        endif_idx = j
+                        break
+                j += 1
+            if else_idx is not None and endif_idx is not None:
+                if not lines[if_start].strip().startswith(';'):
+                    lines[if_start] = ';' + lines[if_start]
+                for k in range(else_idx, endif_idx + 1):
+                    if not lines[k].strip().startswith(';'):
+                        lines[k] = ';' + lines[k]
+                i = endif_idx + 1
+                continue
+        i += 1
+    return lines
+
+
+def _tx_rewrite_lines(lines):
+    """ps-t3/4/5/6 → Resource\\ZZMI\\...，并按需要补 SetTextures"""
+    replaced_lines = []
+    i = 0
+    n = len(lines)
+    ps_keys = ['ps-t3', 'ps-t4', 'ps-t5', 'ps-t6']
+    while i < n:
+        line = lines[i]
+        replaced = False
+        if line.strip().startswith(';'):
+            replaced_lines.append(line)
+            i += 1
+            continue
+        if any(key in line for key in ['ps-t3 =', 'ps-t3= ', 'ps-t3=']):
+            line = line.replace('ps-t3 =', 'Resource\\ZZMI\\Diffuse = ref ').replace(
+                'ps-t3=', 'Resource\\ZZMI\\Diffuse = ref ')
+            replaced = True
+        elif any(key in line for key in ['ps-t4 =', 'ps-t4= ', 'ps-t4=']):
+            line = line.replace('ps-t4 =', 'Resource\\ZZMI\\NormalMap = ref ').replace(
+                'ps-t4=', 'Resource\\ZZMI\\NormalMap = ref ')
+            replaced = True
+        elif any(key in line for key in ['ps-t5 =', 'ps-t5= ', 'ps-t5=']):
+            line = line.replace('ps-t5 =', 'Resource\\ZZMI\\LightMap = ref ').replace(
+                'ps-t5=', 'Resource\\ZZMI\\LightMap = ref ')
+            replaced = True
+        elif any(key in line for key in ['ps-t6 =', 'ps-t6= ', 'ps-t6=']):
+            line = line.replace('ps-t6 =', 'Resource\\ZZMI\\MaterialMap = ref ').replace(
+                'ps-t6=', 'Resource\\ZZMI\\MaterialMap = ref ')
+            replaced = True
+        replaced_lines.append(line)
+        if replaced:
+            j = i + 1
+            while j < n and (lines[j].strip() == ''
+                             or lines[j].strip().startswith(';')):
+                j += 1
+            if j >= n or not any(lines[j].strip().startswith(key)
+                                 for key in ps_keys):
+                indent = re.match(r'^(\s*)', line).group(1)
+                replaced_lines.append(
+                    '{}run = CommandList\\ZZMI\\SetTextures\n'.format(indent))
+        i += 1
+    return replaced_lines
+
+
+def _tx_read(path):
+    with open(path, 'rb') as f:
+        raw = f.read()
+    bom = raw.startswith(b'\xef\xbb\xbf')
+    text = raw.decode('utf-8-sig', errors='surrogateescape')
+    return text, bom
+
+
+def _tx_write(path, text, bom):
+    with open(path, 'w', encoding='utf-8-sig' if bom else 'utf-8',
+              errors='surrogateescape', newline='') as f:
+        f.write(text)
+
+
+def tx_fix(root, progress=None, cancel=None, log=None):
+    """扫描并修复贴图槽位写法。取消返回 None。"""
+    files = _tx_list_ini(root)
+    total = len(files)
+    stats = {'scanned': 0, 'fixed': 0, 'lines': 0, 'backups': 0, 'errors': 0}
+    for i, path in enumerate(files):
+        if cancel is not None and cancel.is_set():
+            return None
+        stats['scanned'] += 1
+        try:
+            text, bom = _tx_read(path)
+            old_lines = text.splitlines(keepends=True)
+            new_lines = _tx_rewrite_lines(_tx_comment_blocks(list(old_lines)))
+        except Exception as e:
+            stats['errors'] += 1
+            if log is not None:
+                log('处理失败：{}（{}）'.format(path, e), 'err')
+            continue
+        if new_lines == old_lines:
+            if progress is not None and (i % 20 == 0 or i == total - 1):
+                progress(i + 1, total, os.path.basename(path))
+            continue
+        backup = _tx_backup_name(path)
+        idx = 1
+        while os.path.exists(backup):
+            backup = _tx_backup_name(path, idx)
+            idx += 1
+        try:
+            shutil.copy2(path, backup)
+            _tx_write(path, ''.join(new_lines), bom)
+        except Exception as e:
+            stats['errors'] += 1
+            if log is not None:
+                log('写入失败：{}（{}）'.format(path, e), 'err')
+            continue
+        changed = sum(1 for a, b in zip(old_lines, new_lines) if a != b)
+        stats['fixed'] += 1
+        stats['lines'] += changed
+        stats['backups'] += 1
+        if log is not None:
+            log('✔ 已修复 {}（{} 行，备份 {}）'.format(
+                os.path.relpath(path, root), changed,
+                os.path.basename(backup)), 'ok')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(path))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
+def tx_restore(root, progress=None, cancel=None, log=None):
+    """用最早那份 disabled_beifen_ 备份覆盖回原 ini（备份保留）"""
+    items = []
+    for dirpath, _dirs, names in os.walk(root):
+        for name in names:
+            low = name.lower()
+            # 所有工具留下的备份都以 disabled 开头，还原时一律不当成原 ini
+            if not low.endswith('.ini') or low.startswith('disabled'):
+                continue
+            original = os.path.join(dirpath, name)
+            backup = None
+            cand = _tx_backup_name(original)
+            if os.path.exists(cand):
+                backup = cand
+            else:
+                for idx in range(1, 100):
+                    cand = _tx_backup_name(original, idx)
+                    if os.path.exists(cand):
+                        backup = cand
+                        break
+            if backup is None:
+                continue
+            items.append((original, backup))
+    items.sort()
+    total = len(items)
+    stats = {'restored': 0, 'failed': 0}
+    for i, (original, backup) in enumerate(items):
+        if cancel is not None and cancel.is_set():
+            return None
+        try:
+            shutil.copy2(backup, original)
+            stats['restored'] += 1
+            if log is not None:
+                log('↩ 已还原 {}（用 {}）'.format(
+                    os.path.basename(original), os.path.basename(backup)), 'ok')
+        except OSError as e:
+            stats['failed'] += 1
+            if log is not None:
+                log('还原失败：{}（{}）'.format(original, e), 'err')
+        if progress is not None and (i % 20 == 0 or i == total - 1):
+            progress(i + 1, total, os.path.basename(original))
+    if progress is not None:
+        progress(total, total, '')
+    return stats
+
+
 class App:
     def __init__(self, root, initial_paths=None):
         self.root = root
         self.q = queue.Queue()
         self.cancel_event = threading.Event()
         self.running = False
+        self._mod_limit_forced = set()   # 用户确认强制处理的多 mod 文件夹（本次运行记住）
         self.auto_scroll = tk.BooleanVar(value=True)
         self.log_lines = 0
         self._pend = deque()
@@ -21513,6 +24904,24 @@ class App:
             self.log.tag_configure('warn', foreground=p['TAG_WARN'])
         except Exception:
             pass
+        # Hash 冲突检查结果区：标签色跟主题走
+        try:
+            self.hc_log.tag_configure('hdr', foreground=p['TAG_ACCENT'])
+            self.hc_log.tag_configure('mod', foreground=p['TEXT'])
+            self.hc_log.tag_configure('hash', foreground=p['TAG_OK'])
+            self.hc_log.tag_configure('path', foreground=p['TAG_GRAY'])
+            self.hc_log.tag_configure('ok', foreground=p['TAG_OK'])
+            self.hc_log.tag_configure('warn', foreground=p['TAG_WARN'])
+            _role = getattr(self, '_hc_ignore_msg_role', 'DIM')
+            self.hc_ignore_msg.config(
+                fg={'OK': p['TAG_OK'], 'WARN': p['TAG_WARN'],
+                    'DIM': p['DIM']}.get(_role, p['DIM']))
+            _role = getattr(self, '_fc_vb_msg_role', 'DIM')
+            self.fc_vb_msg.config(
+                fg={'OK': p['TAG_OK'], 'WARN': p['TAG_WARN'],
+                    'DIM': p['DIM']}.get(_role, p['DIM']))
+        except Exception:
+            pass
         # 索引面板底部「注意」那行：用的是状态橙，不在装饰角色里，切主题时单独跟
         # （夜间 #ffab52，日间 #8a5a00 —— 白底上浅橙看不清）
         try:
@@ -21627,7 +25036,7 @@ class App:
         _geom = _cfg_win.get('window_geometry')
         if not (isinstance(_geom, str)
                 and re.match(r'^\d+x\d+([+-]\d+[+-]\d+)?$', _geom)):
-            _geom = '1080x856'          # 左侧多了修复工具标签栏，宽高各留一点
+            _geom = '1120x856'          # 左侧分组工具栏占一条，宽度多留一点
         root.geometry(_geom)
         if _cfg_win.get('window_zoomed'):
             try:
@@ -21662,36 +25071,75 @@ class App:
                                     highlightthickness=0)
         self.btn_update.pack(side='right', padx=(0, 8), pady=6)
 
-        # ---- 主体：左侧修复工具标签栏 + 右侧内容区 ----
-        # 标签栏竖着贴在日志窗口左边：版本Hash修复（主工具）/ 索引与顶点修复。
-        # 日志窗口两个标签共用，切换标签只换工作区，日志、进度、状态都不动。
+        # ---- 主体：左侧分组式工具栏 + 右侧内容区 ----
+        # 工具栏按用途分组：主修复工具（版本Hash修复 / 索引与顶点修复）、
+        # 其他工具（Hash 冲突检查，后续工具继续往这一组加）。
+        # 主修复工具两页共用日志窗口；Hash 冲突检查用整块结果区，切走时恢复日志。
         body = tk.Frame(root, bg=BG)
         body.pack(fill='both', expand=True)
-        self.rail = tk.Frame(body, bg=BG, width=116)
+        self.rail = tk.Frame(body, bg=BG, width=176)
         self.rail.pack(side='left', fill='y', padx=(12, 0), pady=(10, 8))
         self.rail.pack_propagate(False)
-        tk.Label(self.rail, text='修复工具', bg=BG, fg=DIM,
-                 font=(FONT, 8)).pack(anchor='w', padx=4)
-        self._rail_btns = []      # [(按钮, 模式名)]
-        for mode, text, caption in (('hash', '版本Hash\n修复', '主修复工具'),
-                                    ('iv', '索引与顶点\n修复', '')):
-            b = tk.Button(self.rail, text=text, relief='flat', cursor='hand2',
-                          anchor='w', justify='left',
-                          font=(FONT, 10, 'bold'), padx=10, pady=9,
-                          highlightthickness=0, bg=CARD, fg=TEXT,
-                          activebackground=CARD2, activeforeground=TEXT,
+        head = tk.Frame(self.rail, bg=BG)
+        head.pack(fill='x', padx=6, pady=(0, 2))
+        tk.Frame(head, bg=ACCENT, width=3, height=13).pack(side='left')
+        tk.Label(head, text='修复工具', bg=BG, fg=TEXT,
+                 font=(FONT, 9, 'bold')).pack(side='left', padx=(7, 0))
+        self._rail_btns = []      # [(按钮, 模式名, 左侧指示条)]
+
+        def _rail_section(text, top=False):
+            """工具栏分组标题：上下留白 + 一条细分隔线（第一组不画线）"""
+            fr = tk.Frame(self.rail, bg=BG)
+            fr.pack(fill='x', padx=6, pady=(12 if top else 14, 2))
+            if top:
+                tk.Frame(fr, bg=LINE, height=1).pack(fill='x', pady=(0, 9))
+            row = tk.Frame(fr, bg=BG)
+            row.pack(fill='x')
+            tk.Frame(row, bg=DIM, width=3, height=9).pack(side='left', pady=1)
+            tk.Label(row, text=text, bg=BG, fg=DIM,
+                     font=(FONT, 8, 'bold')).pack(side='left', padx=(6, 0))
+
+        def _rail_btn(mode, icon, text):
+            """工具栏按钮：左侧竖条表示选中，悬停有轻微提亮"""
+            row = tk.Frame(self.rail, bg=BG)
+            row.pack(fill='x', padx=6, pady=(4, 0))
+            ind = tk.Frame(row, bg=LINE, width=3)
+            ind.pack(side='left', fill='y')
+            b = tk.Button(row, text='{}  {}'.format(icon, text), relief='flat',
+                          cursor='hand2', anchor='w', justify='left',
+                          font=(FONT, 9, 'bold'), padx=10, pady=9,
+                          highlightthickness=0, bg=DARK_BTN, fg=TEXT,
+                          activebackground=DARK_BTN_H, activeforeground=TEXT,
                           command=lambda m=mode: self._switch_mode(m))
-            b.pack(fill='x', pady=(6, 0))
-            self._rail_btns.append((b, mode))
-            if caption:
-                tk.Label(self.rail, text=caption, bg=BG, fg=DIM,
-                         font=(FONT, 8)).pack(anchor='w', padx=12)
+            b.pack(side='left', fill='x', expand=True)
+            b.bind('<Enter>', lambda e, m=mode, w=b: self._rail_hover(m, w, True))
+            b.bind('<Leave>', lambda e, m=mode, w=b: self._rail_hover(m, w, False))
+            self._rail_btns.append((b, mode, ind))
+
+        _rail_section('主修复工具')
+        _rail_btn('hash', '↻', '版本 Hash 修复')
+        _rail_btn('iv', '▦', '索引与顶点修复')
+        _rail_section('其他工具', top=True)
+        _rail_btn('hc', '⌕', 'Hash 冲突检查')
+        _rail_btn('rf', '✧', 'RabbitFX 修复')
+        _rail_btn('fc', '⚔', '脸部冲突修复')
+        _rail_btn('tx', '☀', '贴图光照修复')
+        tk.Label(self.rail, text='更多工具\n后续加入', bg=BG, fg=DIM,
+                 font=(FONT, 8), justify='left').pack(
+            anchor='w', padx=(19, 6), pady=(7, 0))
+        tk.Label(self.rail, text=APP_VERSION, bg=BG, fg=DIM,
+                 font=(FONT, 8)).pack(side='bottom', anchor='w', padx=7, pady=(0, 2))
+
         self._mode = 'hash'       # 版本Hash修复为主修复工具，默认停在这一页
         right = tk.Frame(body, bg=BG)
         right.pack(side='left', fill='both', expand=True)
         self.page_hash = tk.Frame(right, bg=BG)
         self.page_hash.pack(fill='x')
         self.page_iv = tk.Frame(right, bg=BG)      # 切到“索引与顶点修复”才 pack
+        self.page_hc = tk.Frame(right, bg=BG)      # 切到“Hash 冲突检查”才 pack
+        self.page_rf = tk.Frame(right, bg=BG)      # 切到“RabbitFX 修复”才 pack
+        self.page_fc = tk.Frame(right, bg=BG)      # 切到“脸部冲突修复”才 pack
+        self.page_tx = tk.Frame(right, bg=BG)      # 切到“贴图光照修复”才 pack
 
         # ---- 路径卡片 ----
         card = tk.Frame(self.page_hash, bg=CARD)
@@ -21727,15 +25175,22 @@ class App:
                                           command=self._on_use_default_toggle)
         self.chk_default.grid(row=2, column=0, columnspan=4, padx=14, pady=(0, 0), sticky='w')
 
-        tk.Label(card,
-                 text='选择路径自动保存；可填文件夹或 .ini 文件；多个路径用 ; 分隔；修复直接处理两栏路径。',
-                 bg=CARD, fg=DIM, font=(FONT, 8), justify='left').grid(
-            row=3, column=0, columnspan=4, padx=14, pady=(0, 8), sticky='w')
+        self.hash_tip = tk.Label(
+            card,
+            text='选择路径自动保存；可填文件夹或 .ini 文件；多个路径用 ; 分隔；修复直接处理两栏路径。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.hash_tip.grid(row=3, column=0, columnspan=4, padx=14, pady=(0, 8),
+                           sticky='w')
+        self._bind_wrap(self.page_hash, (self.hash_tip,))
 
-        # ---- 日志（单窗页签：点击页签切换 已更新 / 完整 内容；两个工具共用） ----
+        # ---- 日志（单窗页签：点击页签切换 已更新 / 完整 内容；主修复工具两页共用，
+        # ---- Hash 冲突检查时整块让位给结果区） ----
         lbar = tk.Frame(right, bg=BG)
         lbar.pack(fill='x', padx=18, pady=(10, 0))
         self._lbar = lbar
+        self._log_max = False
+        self.btn_log_max = self._mini_btn(lbar, '⛶ 放大日志', self.toggle_log_max)
+        self.btn_log_max.pack(side='right', padx=(0, 10))
         self._mini_btn(lbar, '清空当前日志', self.clear_current_log).pack(side='right', padx=(0, 4))
         tk.Checkbutton(lbar, text='自动滚动', variable=self.auto_scroll, bg=BG,
                        fg=DIM, activebackground=BG, activeforeground=TEXT,
@@ -21744,19 +25199,29 @@ class App:
         # ---- 日志页签组（自绘）：左=运行（完整/已更新），右=文档（版本更新/Hash变动），互不相连 ----
         tabbar = tk.Frame(right, bg=BG)
         tabbar.pack(fill='x', padx=12, pady=(6, 0))
+        self._tabbar = tabbar
         # 运行页签分两组：版本Hash修复用（完整/已更新），索引与顶点修复自己一组（只有完整日志）
         run_grp = tk.Frame(tabbar, bg=BG)
         run_grp.pack(side='left')
         self._run_grp_hash = run_grp
         self._run_grp_iv = tk.Frame(tabbar, bg=BG)   # 切到索引那个标签才 pack
+        self._run_grp_rf = tk.Frame(tabbar, bg=BG)   # 切到 RabbitFX 那个标签才 pack
+        self._run_grp_fc = tk.Frame(tabbar, bg=BG)   # 切到脸部冲突那个标签才 pack
+        self._run_grp_hc = tk.Frame(tabbar, bg=BG)   # 切到 Hash 冲突那个标签才 pack
+        self._run_grp_tx = tk.Frame(tabbar, bg=BG)   # 切到贴图光照那个标签才 pack
         doc_grp = tk.Frame(tabbar, bg=BG)
         doc_grp.pack(side='right')
         self._doc_grp_hash = doc_grp                    # 程序文档页（两个文档）
         self._doc_grp_iv = tk.Frame(tabbar, bg=BG)      # 索引工具的文档页（只有使用说明）
+        self._doc_grp_fc = tk.Frame(tabbar, bg=BG)      # 脸部冲突工具的文档页
+        self._doc_grp_rf = tk.Frame(tabbar, bg=BG)      # RabbitFX 工具的文档页
+        self._doc_grp_hc = tk.Frame(tabbar, bg=BG)      # Hash 冲突工具的文档页
+        self._doc_grp_tx = tk.Frame(tabbar, bg=BG)      # 贴图光照工具的文档页
         # 手工叠页容器（无系统页签条），页面由上方两组按钮切换
         nb_host = tk.Frame(right, bg=CARD2, highlightthickness=1,
                            highlightbackground=LINE)
         nb_host.pack(fill='both', expand=True, padx=12, pady=(6, 8))
+        self._nb_host = nb_host
         nb = _LogNotebook(nb_host)
 
         # 页1：已更新日志
@@ -21834,19 +25299,73 @@ class App:
         self.log_iv_help.insert('1.0', _doc_text('索引与顶点修复使用说明.txt', IV_HELP_TEXT))
         self.log_iv_help.configure(state='disabled')
         nb.add(f_iv_help, text='   使用说明  ')
+        # 页6：脸部冲突修复的使用说明
+        f_fc_help = tk.Frame(nb_host, bg=CARD2)
+        self.log_fc_help = tk.Text(f_fc_help, bg=CARD2, fg=TEXT, relief='flat',
+                                   highlightthickness=1, highlightbackground=LINE,
+                                   font=('Consolas', 9), wrap='word', state='disabled',
+                                   padx=10, pady=6, height=6)
+        fch_sb = tk.Scrollbar(f_fc_help, orient='vertical', command=self.log_fc_help.yview)
+        self.log_fc_help.configure(yscrollcommand=fch_sb.set)
+        fch_sb.pack(side='right', fill='y')
+        self.log_fc_help.pack(side='left', fill='both', expand=True)
+        self.log_fc_help.configure(state='normal')
+        self.log_fc_help.insert(1.0, _doc_text('脸部冲突修复使用说明.txt', FC_HELP_TEXT))
+        self.log_fc_help.configure(state='disabled')
+        nb.add(f_fc_help, text='   脸部冲突说明  ')
+        # 页7：RabbitFX 修复的使用说明
+        f_rf_help = tk.Frame(nb_host, bg=CARD2)
+        self.log_rf_help = tk.Text(f_rf_help, bg=CARD2, fg=TEXT, relief='flat',
+                                   highlightthickness=1, highlightbackground=LINE,
+                                   font=('Consolas', 9), wrap='word', state='disabled',
+                                   padx=10, pady=6, height=6)
+        frh_sb = tk.Scrollbar(f_rf_help, orient='vertical', command=self.log_rf_help.yview)
+        self.log_rf_help.configure(yscrollcommand=frh_sb.set)
+        frh_sb.pack(side='right', fill='y')
+        self.log_rf_help.pack(side='left', fill='both', expand=True)
+        self.log_rf_help.configure(state='normal')
+        self.log_rf_help.insert(1.0, _doc_text('RabbitFX修复使用说明.txt', RF_HELP_TEXT))
+        self.log_rf_help.configure(state='disabled')
+        nb.add(f_rf_help, text='   RabbitFX 说明  ')
+        # 页8：贴图光照修复的使用说明
+        f_tx_help = tk.Frame(nb_host, bg=CARD2)
+        self.log_tx_help = tk.Text(f_tx_help, bg=CARD2, fg=TEXT, relief='flat',
+                                   highlightthickness=1, highlightbackground=LINE,
+                                   font=('Consolas', 9), wrap='word', state='disabled',
+                                   padx=10, pady=6, height=6)
+        txh_sb = tk.Scrollbar(f_tx_help, orient='vertical', command=self.log_tx_help.yview)
+        self.log_tx_help.configure(yscrollcommand=txh_sb.set)
+        txh_sb.pack(side='right', fill='y')
+        self.log_tx_help.pack(side='left', fill='both', expand=True)
+        self.log_tx_help.configure(state='normal')
+        self.log_tx_help.insert(1.0, _doc_text('贴图光照修复使用说明.txt', TX_HELP_TEXT))
+        self.log_tx_help.configure(state='disabled')
+        nb.add(f_tx_help, text='   贴图光照说明  ')
         # 各日志页右键菜单：保存为 txt / 复制选中 / 全选
         self._attach_log_menu(self.log, '完整日志')
         self._attach_log_menu(self.log_ok, '已更新日志')
         self._attach_log_menu(self.log_hist, '版本更新日志')
         self._attach_log_menu(self.log_hash, 'Hash变动日志')
         self._attach_log_menu(self.log_iv_help, '使用说明')
+        self._attach_log_menu(self.log_fc_help, '脸部冲突说明')
+        self._attach_log_menu(self.log_rf_help, 'RabbitFX 说明')
+        self._attach_log_menu(self.log_tx_help, '贴图光照说明')
         self.nb = nb
         # ---- 自绘页签按钮：运行页（两组，按工具分）+ 文档页（两组，按工具分） ----
         self._page_btns = []   # (按钮, nb 页 text)
         for grp, label in ((run_grp, '完整日志'), (run_grp, '已更新日志'),
                            (self._run_grp_iv, '完整日志'),
+                           (self._run_grp_rf, '完整日志'),
+                           (self._run_grp_fc, '完整日志'),
+                           (self._run_grp_hc, '检查结果'),
+                           (self._run_grp_hc, '完整日志'),
+                           (self._run_grp_tx, '完整日志'),
                            (doc_grp, '版本更新日志'), (doc_grp, 'Hash变动日志'),
-                           (self._doc_grp_iv, '使用说明')):
+                           (self._doc_grp_iv, '使用说明'),
+                           (self._doc_grp_fc, '脸部冲突说明'),
+                           (self._doc_grp_rf, 'RabbitFX 说明'),
+                           (self._doc_grp_hc, 'Hash 冲突说明'),
+                           (self._doc_grp_tx, '贴图光照说明')):
             b = tk.Button(grp, text=label, relief='flat', cursor='hand2',
                           font=(FONT, 9), padx=12, pady=4, highlightthickness=0,
                           bg=CARD, fg=TEXT, activebackground=CARD2, activeforeground=TEXT)
@@ -21859,9 +25378,13 @@ class App:
         self._tab_ok = next((t for t in nb.tabs()
                              if '已更新' in nb.tab(t, 'text')), nb.tabs()[0])
 
-        # ---- 底部（两个工具共用：进度条 + 状态行；按钮行按标签切换） ----
+        # ---- 底部（三页共用：进度条 + 状态行；按钮行按当前工具切换） ----
         bottom = tk.Frame(right, bg=CARD)
-        bottom.pack(fill='x', padx=12, pady=(0, 12))
+        # 底部按钮条先占位（side='bottom' 且排在页面前面）：窗口缩小/放大时
+        # 始终先给它留高度，不会把「开始检查」这类按钮挤出窗口
+        bottom.pack(side='bottom', fill='x', padx=12, pady=(0, 12),
+                    before=self.page_hash)
+        self._bottom = bottom
         tr = tk.Frame(bottom, bg=CARD)
         tr.pack(fill='x', padx=14, pady=(6, 2))
         self.progress = ttk.Progressbar(tr, maximum=100)
@@ -21879,15 +25402,19 @@ class App:
         self._bar_hash = tk.Frame(ar, bg=CARD)
         self._bar_hash.pack(fill='x')
         self._bar_iv = tk.Frame(ar, bg=CARD)
+        self._bar_hc = tk.Frame(ar, bg=CARD)
+        self._bar_rf = tk.Frame(ar, bg=CARD)
+        self._bar_fc = tk.Frame(ar, bg=CARD)
+        self._bar_tx = tk.Frame(ar, bg=CARD)
         self.btn_run = self._btn(self._bar_hash, '▶ 开始修复', self.start_repair, accent=True)
         self.btn_run.pack(side='right')
         # 版本Hash修复的还原：按 DISABLED_BACKUP_*.ini 把 ini 退回去（见 _dialog_hash_restore）
         self.btn_hash_restore = self._btn(self._bar_hash, '↩ 还原', self.start_restore)
         self.btn_hash_restore.pack(side='right', padx=(0, 8))
-        # 链接按钮：mod指南 / 更多修复工具（网址见文件顶部 URL_MOD_GUIDE / URL_MORE_TOOLS）
+        # 链接按钮：mod指南 / 更多工具（网址见文件顶部 URL_MOD_GUIDE / URL_MORE_TOOLS）
         b1 = self._btn(self._bar_hash, 'Mod 指南', lambda: self._open_url(URL_MOD_GUIDE))
         b1.pack(side='left', padx=(0, 6))
-        b2 = self._btn(self._bar_hash, '更多修复工具', lambda: self._open_url(URL_MORE_TOOLS))
+        b2 = self._btn(self._bar_hash, '更多工具', self._show_more_tools)
         b2.pack(side='left')
         # 索引与顶点修复的按钮（改了才写、写前必弹确认，见 IvGuiAsker）
         self.btn_iv_run = self._btn(self._bar_iv, '▶ 开始修复', lambda: self._iv_start('apply'),
@@ -21895,6 +25422,35 @@ class App:
         self.btn_iv_run.pack(side='right')
         self.btn_iv_restore = self._btn(self._bar_iv, '↩ 还原', lambda: self._iv_start('restore'))
         self.btn_iv_restore.pack(side='right', padx=(0, 8))
+        # Hash 冲突检查的按钮（只读检查，不改任何文件）
+        self.btn_hc_run = self._btn(self._bar_hc, '▶ 开始检查', self.start_hc_scan,
+                                    accent=True)
+        self.btn_hc_run.pack(side='right')
+        self.btn_hc_clear = self._btn(self._bar_hc, '清空结果', self.hc_clear_results)
+        self.btn_hc_clear.pack(side='left')
+        self.btn_hc_copy = self._btn(self._bar_hc, '复制结果', self.hc_copy_results)
+        self.btn_hc_copy.pack(side='left', padx=(6, 0))
+        # RabbitFX 修复的按钮（改前自动备份，还原用备份覆盖）
+        self.btn_rf_run = self._btn(self._bar_rf, '▶ 开始修复',
+                                    lambda: self.start_rf('fix'), accent=True)
+        self.btn_rf_run.pack(side='right')
+        self.btn_rf_restore = self._btn(self._bar_rf, '↩ 还原',
+                                        lambda: self.start_rf('restore'))
+        self.btn_rf_restore.pack(side='right', padx=(0, 8))
+        # 脸部冲突修复的按钮（改前备份 .bak，还原用最早那份）
+        self.btn_fc_run = self._btn(self._bar_fc, '▶ 开始修复',
+                                    lambda: self.start_fc('fix'), accent=True)
+        self.btn_fc_run.pack(side='right')
+        self.btn_fc_restore = self._btn(self._bar_fc, '↩ 还原',
+                                        lambda: self.start_fc('restore'))
+        self.btn_fc_restore.pack(side='right', padx=(0, 8))
+        # 贴图光照修复的按钮（改前备份 disabled_beifen_，还原用最早那份）
+        self.btn_tx_run = self._btn(self._bar_tx, '▶ 开始修复',
+                                    lambda: self.start_tx('fix'), accent=True)
+        self.btn_tx_run.pack(side='right')
+        self.btn_tx_restore = self._btn(self._bar_tx, '↩ 还原',
+                                        lambda: self.start_tx('restore'))
+        self.btn_tx_restore.pack(side='right', padx=(0, 8))
         # 窗口变宽/变窄时给两行状态文字设自动换行宽度
         def _wrap(ev=None):
             w = bottom.winfo_width() - 28
@@ -21904,6 +25460,14 @@ class App:
 
         # ---- 索引与顶点修复的独立面板（路径/dump/参照组/说明，切到该标签才显示） ----
         self._build_iv_panel(self.page_iv)
+        # ---- Hash 冲突检查的独立面板（扫描目录 / 忽略表 / 结果 / 搜索） ----
+        self._build_hc_panel(self.page_hc)
+        # ---- RabbitFX 修复的独立面板（路径 / 说明，日志与进度共用） ----
+        self._build_rf_panel(self.page_rf)
+        # ---- 脸部冲突修复的独立面板（路径 / 哈希表 / 预览，日志共用） ----
+        self._build_fc_panel(self.page_fc)
+        # ---- 贴图光照修复的独立面板（路径 / 说明，日志共用） ----
+        self._build_tx_panel(self.page_tx)
 
     # ---------------- 索引与顶点修复：独立面板 ----------------
     def _build_iv_panel(self, host):
@@ -21936,10 +25500,12 @@ class App:
         self.iv_pick.grid(row=0, column=2, padx=(8, 4), pady=(8, 3))
         self.iv_clear = self._btn(card, '清空', self.clear_iv)
         self.iv_clear.grid(row=0, column=3, padx=(0, 14), pady=(8, 3))
-        tk.Label(card, text='只填一个 mod 的文件夹（它自己的 ini 和 Buffer）；一次只修一个，'
-                            '也可以直接把文件夹拖进窗口。',
-                 bg=CARD, fg=DIM, font=(FONT, 8), justify='left').grid(
-            row=1, column=0, columnspan=4, padx=14, pady=(0, 3), sticky='w')
+        self.iv_tip = tk.Label(
+            card, text='只填一个 mod 的文件夹（它自己的 ini 和 Buffer）；一次只修一个，'
+                       '也可以直接把文件夹拖进窗口。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.iv_tip.grid(row=1, column=0, columnspan=4, padx=14, pady=(0, 3),
+                         sticky='w')
         self.iv_dump_title = tk.Label(card, text='dump 参照', bg=CARD, fg=TEXT, font=(FONT, 9))
         self.iv_dump_title.grid(row=2, column=0, padx=(14, 8), pady=(3, 3), sticky='w')
         self.iv_dump_label = tk.Label(card, text='', bg=CARD2, fg=TEXT, font=(FONT, 8),
@@ -21978,6 +25544,1441 @@ class App:
                                 self.iv_dump_pick, self.iv_dump_reload, self.iv_dump_tip]
         self.iv_ref_widgets = [self.iv_char_title, self.iv_char, self.iv_char_hint]
         self._iv_set_mode('normal', quiet=True)
+        self._bind_wrap(host, (self.iv_tip, self.iv_dump_tip, self.iv_note,
+                               (self.iv_char_hint, 130)))
+
+    # ---------------- Hash 冲突检查：独立面板 ----------------
+    def _build_hc_panel(self, host):
+        """Hash 冲突检查面板：扫描目录 + 可选忽略表 + 结果区 + 关键词过滤。
+        这个工具的日志窗口让位给结果区，切走时恢复完整日志。"""
+        cfg = _load_config()
+        top = tk.Frame(host, bg=BG)
+        top.pack(fill='x', padx=12, pady=(10, 0))
+        tk.Label(top, text='Hash 冲突检查', bg=BG, fg=TEXT,
+                 font=(FONT, 10, 'bold')).pack(side='left', padx=(4, 10))
+        tk.Label(top, text='找出不同 mod 之间重复出现的 hash（只读，不修改任何文件）',
+                 bg=BG, fg=DIM, font=(FONT, 8)).pack(side='left')
+
+        card = tk.Frame(host, bg=CARD)
+        card.pack(fill='x', padx=12, pady=(6, 0))
+        card.columnconfigure(1, weight=1)
+
+        tk.Label(card, text='扫描目录', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=0, column=0, padx=(14, 8), pady=(8, 3), sticky='w')
+        self.hc_entry = self._entry(card)
+        self.hc_entry.grid(row=0, column=1, pady=(8, 3), sticky='ew')
+        self.hc_pick = self._btn(card, '选择文件夹', self.pick_hc)
+        self.hc_pick.grid(row=0, column=2, padx=(8, 4), pady=(8, 3))
+        self.hc_clear = self._btn(card, '清空', self.clear_hc)
+        self.hc_clear.grid(row=0, column=3, padx=(0, 14), pady=(8, 3))
+        self.hc_tip = tk.Label(card, text='选 Mods 文件夹或任意要检查的目录；'
+                                          '每个一级子文件夹算一个 mod，'
+                                          '也可以直接把文件夹拖进窗口。',
+                               bg=CARD, fg=DIM, font=(FONT, 8), justify='left',
+                               wraplength=820)
+        self.hc_tip.grid(row=1, column=0, columnspan=4, padx=14, pady=(0, 5), sticky='w')
+
+        # 忽略项：直接输入，自动判断是 hash 还是 ini；存进 zzz_fix_设置.json
+        tk.Label(card, text='忽略表', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=2, column=0, padx=(14, 8), pady=(3, 3), sticky='w')
+        self.hc_ignore_entry = self._entry(card)
+        self.hc_ignore_entry.grid(row=2, column=1, pady=(3, 3), sticky='ew')
+        self.hc_ignore_add = self._btn(card, '添加', self.hc_add_ignore)
+        self.hc_ignore_add.grid(row=2, column=2, padx=(8, 4), pady=(3, 3))
+        self.hc_ignore_del = self._btn(card, '删除选中', self.hc_delete_ignore)
+        self.hc_ignore_del.grid(row=2, column=3, padx=(0, 4), pady=(3, 3))
+        self.hc_ignore_clr = self._btn(card, '清空', self.hc_clear_ignore)
+        self.hc_ignore_clr.grid(row=2, column=4, padx=(0, 14), pady=(3, 3))
+        self.hc_ignore_entry.bind('<Return>', lambda e: self.hc_add_ignore())
+        self.hc_ignore_msg = tk.Label(
+            card, text='输入 8 或 16 位十六进制 = 忽略 hash；以 .ini 结尾 = 忽略 ini 文件名。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', anchor='w')
+        self.hc_ignore_msg.grid(row=3, column=0, columnspan=5, padx=14,
+                                pady=(0, 3), sticky='ew')
+        self._hc_ignore_msg_text = self.hc_ignore_msg.cget('text')
+        self._hc_ignore_msg_role = 'DIM'
+
+        tk.Label(card, text='已添加忽略', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=4, column=0, padx=(14, 8), pady=(3, 4), sticky='nw')
+        lrow = tk.Frame(card, bg=CARD)
+        lrow.grid(row=4, column=1, columnspan=4, padx=(0, 14), pady=(3, 4), sticky='ew')
+        lrow.columnconfigure(0, weight=1)
+        self.hc_ignore_list = tk.Listbox(
+            lrow, height=3, selectmode='extended', relief='flat', exportselection=False,
+            bg=CARD2, fg=TEXT, font=('Consolas', 9), activestyle='none',
+            selectbackground=ACCENT, selectforeground='#191c22',
+            highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
+        self.hc_ignore_list.grid(row=0, column=0, sticky='ew')
+        ilsb = tk.Scrollbar(lrow, orient='vertical', command=self.hc_ignore_list.yview)
+        self.hc_ignore_list.configure(yscrollcommand=ilsb.set)
+        ilsb.grid(row=0, column=1, sticky='ns')
+        self.hc_note = tk.Label(
+            card, text='内置忽略始终生效：ebac056e / 798adba3 / d9a12c0a。'
+                       '上面的列表是自己添加的忽略项，保存于 zzz_fix_设置.json。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.hc_note.grid(row=5, column=0, columnspan=5, padx=14, pady=(0, 8),
+                          sticky='w')
+
+        # 结果搜索栏
+        sbar = tk.Frame(host, bg=BG)
+        sbar.pack(fill='x', padx=16, pady=(8, 0))
+        tk.Label(sbar, text='搜索', bg=BG, fg=DIM, font=(FONT, 9)).pack(side='left')
+        self.hc_search_entry = self._entry(sbar)
+        self.hc_search_entry.pack(side='left', fill='x', expand=True, padx=(6, 6))
+        self.hc_search_btn = self._btn(sbar, '搜索', self.hc_apply_search)
+        self.hc_search_btn.pack(side='left')
+        self.hc_search_reset = self._btn(
+            sbar, '重置', lambda: self.hc_apply_search(clear=True))
+        self.hc_search_reset.pack(side='left', padx=(6, 0))
+        tk.Label(sbar, text='空格分隔 · !排除', bg=BG, fg=DIM,
+                 font=(FONT, 8)).pack(side='left', padx=(8, 4))
+        self.hc_search_entry.bind('<Return>', lambda e: self.hc_apply_search())
+
+        # 结果页放进共享日志窗口：和其它工具一样的页签布局
+        f_hc_res = tk.Frame(self._nb_host, bg=CARD2)
+        self.hc_log = tk.Text(f_hc_res, bg=CARD2, fg=TEXT, relief='flat',
+                              highlightthickness=1, highlightbackground=LINE,
+                              font=('Consolas', 9), wrap='word', state='disabled',
+                              padx=10, pady=8)
+        hsb = tk.Scrollbar(f_hc_res, orient='vertical', command=self.hc_log.yview)
+        self.hc_log.configure(yscrollcommand=hsb.set)
+        hsb.pack(side='right', fill='y')
+        self.hc_log.pack(side='left', fill='both', expand=True)
+        self.hc_log.tag_configure('hdr', foreground=ACCENT, font=(FONT, 10, 'bold'))
+        self.hc_log.tag_configure('mod', foreground=TEXT, font=(FONT, 9, 'bold'))
+        self.hc_log.tag_configure('hash', foreground=OK, font=('Consolas', 9))
+        self.hc_log.tag_configure('path', foreground=DIM, font=(FONT, 8))
+        self.hc_log.tag_configure('ok', foreground=OK, font=(FONT, 9))
+        self.hc_log.tag_configure('warn', foreground=WARN, font=(FONT, 9))
+        self.nb.add(f_hc_res, text='   Hash 检查结果  ')
+        self._attach_log_menu(self.hc_log, 'Hash 检查结果')
+
+        # 记住上次的扫描目录 / 忽略项（都在设置文件里，不在程序目录多放文件）
+        self.hc_entry.insert(0, str(cfg.get('hc_folder') or ''))
+        raw_hashes = cfg.get('hc_ignore_hashes')
+        raw_inis = cfg.get('hc_ignore_ini')
+        self._hc_ignore_hashes = {
+            str(x).strip().lower() for x in
+            (raw_hashes if isinstance(raw_hashes, list) else [])
+            if str(x).strip()}
+        self._hc_ignore_ini = {
+            str(x).strip() for x in
+            (raw_inis if isinstance(raw_inis, list) else [])
+            if str(x).strip()}
+        self._hc_ignore_items = []
+        self._hc_refresh_ignore_list()
+        self._hc_result = None
+        self._hc_set_text(HC_INTRO_TEXT)
+        self._bind_wrap(host, (self.hc_tip, self.hc_ignore_msg, self.hc_note))
+
+        # 说明页同样放进共享日志窗口，右侧页签切换
+        f_hc_help = tk.Frame(self._nb_host, bg=CARD2)
+        self.hc_help_text = tk.Text(f_hc_help, bg=CARD2, fg=TEXT,
+                                    relief='flat', highlightthickness=1,
+                                    highlightbackground=LINE,
+                                    font=('Consolas', 9), wrap='word',
+                                    state='disabled', padx=10, pady=8)
+        hhelp_sb = tk.Scrollbar(f_hc_help, orient='vertical',
+                                command=self.hc_help_text.yview)
+        self.hc_help_text.configure(yscrollcommand=hhelp_sb.set)
+        hhelp_sb.pack(side='right', fill='y')
+        self.hc_help_text.pack(side='left', fill='both', expand=True)
+        self.hc_help_text.configure(state='normal')
+        self.hc_help_text.insert(1.0, HC_HELP_TEXT)
+        self.hc_help_text.configure(state='disabled')
+        self.nb.add(f_hc_help, text='   Hash 冲突说明  ')
+        self._attach_log_menu(self.hc_help_text, 'Hash 冲突说明')
+
+    def _hc_set_text(self, text):
+        """整体替换结果区（只读控件，先开锁再关）"""
+        try:
+            self.hc_log.configure(state='normal')
+            self.hc_log.delete('1.0', 'end')
+            self.hc_log.insert('1.0', text if text.endswith(NL) else text + NL)
+            self.hc_log.configure(state='disabled')
+            self.hc_log.see('1.0')
+        except Exception:
+            pass
+
+    def _hc_write(self, parts):
+        """按 (文字, tag) 列表写入结果区"""
+        try:
+            self.hc_log.configure(state='normal')
+            self.hc_log.delete('1.0', 'end')
+            for text, tag in parts:
+                self.hc_log.insert('end', text, tag)
+            self.hc_log.configure(state='disabled')
+            self.hc_log.see('1.0')
+        except Exception:
+            pass
+
+    def pick_hc(self):
+        d = filedialog.askdirectory(parent=self.root, title='选择要检查 Hash 冲突的文件夹')
+        if d:
+            self._hc_set_path(os.path.abspath(d))
+
+    def _hc_set_path(self, path):
+        clean = clean_gui_path(path) or path
+        self.hc_entry.delete(0, 'end')
+        self.hc_entry.insert(0, clean)
+        cfg = _load_config()
+        cfg['hc_folder'] = clean
+        _save_config(cfg)
+        self._log('Hash 冲突检查目录: {}'.format(self.hc_entry.get()), 'accent')
+
+    def clear_hc(self):
+        self.hc_entry.delete(0, 'end')
+        cfg = _load_config()
+        cfg.pop('hc_folder', None)
+        _save_config(cfg)
+        self._log('已清空 Hash 冲突检查的扫描目录', 'gray')
+
+    @staticmethod
+    def _hc_classify_ignore(raw):
+        """判断输入的是 hash 还是 ini 文件名。返回 (kind, value)；判断不出 kind=None。
+        hash = 8 或 16 位十六进制（可带 0x）；ini = 以 .ini 结尾（填完整路径也收，只取文件名）"""
+        text = (raw or '').strip().strip('"').strip("'")
+        if not text:
+            return None, ''
+        name = os.path.basename(text.replace('\\', os.sep))
+        if name.lower().endswith('.ini'):
+            return 'ini', name
+        low = text.lower()
+        if low.startswith('0x'):
+            low = low[2:]
+        if re.fullmatch(r'(?:[0-9a-f]{8}|[0-9a-f]{16})', low):
+            return 'hash', low
+        return None, text
+
+    def _hc_ignore_msg(self, text, role='DIM'):
+        """忽略表下方那行提示：按角色取当前主题色"""
+        p = THEMES.get(getattr(self, 'theme', None) or 'dark', THEMES['dark'])
+        color = {'OK': p['TAG_OK'], 'WARN': p['TAG_WARN'], 'DIM': p['DIM']}.get(
+            role, p['DIM'])
+        self._hc_ignore_msg_text = text
+        self._hc_ignore_msg_role = role
+        try:
+            self.hc_ignore_msg.config(text=text, fg=color)
+        except Exception:
+            pass
+
+    def _hc_save_ignores(self):
+        """忽略项只存设置文件：hash / ini 两个列表"""
+        cfg = _load_config()
+        cfg['hc_ignore_hashes'] = sorted(self._hc_ignore_hashes)
+        cfg['hc_ignore_ini'] = sorted(self._hc_ignore_ini)
+        _save_config(cfg)
+
+    def _hc_refresh_ignore_list(self):
+        """重画「已添加忽略」列表：hash 在前、ini 在后，各自排序"""
+        try:
+            self.hc_ignore_list.delete(0, 'end')
+        except Exception:
+            return
+        self._hc_ignore_items = (
+            [('hash', h) for h in sorted(self._hc_ignore_hashes)] +
+            [('ini', n) for n in sorted(self._hc_ignore_ini)])
+        for kind, value in self._hc_ignore_items:
+            self.hc_ignore_list.insert('end', '{}  {}'.format(kind, value))
+
+    def hc_add_ignore(self):
+        """输入框内容判断类型后加入忽略表，写回设置文件"""
+        raw = self.hc_ignore_entry.get().strip()
+        if not raw:
+            self._hc_ignore_msg('先输入 hash 或 .ini 文件名。', 'WARN')
+            return
+        kind, value = self._hc_classify_ignore(raw)
+        if kind is None:
+            self._hc_ignore_msg(
+                '无法判断「{}」：hash 要是 8 或 16 位十六进制，ini 要以 .ini 结尾。'.format(raw),
+                'WARN')
+            return
+        if kind == 'hash':
+            if value in HC_DEFAULT_IGNORE_HASHES:
+                self._hc_ignore_msg('{} 是内置忽略，已经生效，不用再加。'.format(value),
+                                    'DIM')
+                self.hc_ignore_entry.delete(0, 'end')
+                return
+            if value in self._hc_ignore_hashes:
+                self._hc_ignore_msg('{} 已经在忽略表里了。'.format(value), 'DIM')
+                self.hc_ignore_entry.delete(0, 'end')
+                return
+            self._hc_ignore_hashes.add(value)
+            self._hc_ignore_msg('已添加忽略 hash：{}'.format(value), 'OK')
+        else:
+            if value.casefold() in {x.casefold() for x in self._hc_ignore_ini}:
+                self._hc_ignore_msg('{} 已经在忽略表里了。'.format(value), 'DIM')
+                self.hc_ignore_entry.delete(0, 'end')
+                return
+            self._hc_ignore_ini.add(value)
+            self._hc_ignore_msg('已添加忽略 ini：{}'.format(value), 'OK')
+        self.hc_ignore_entry.delete(0, 'end')
+        self._hc_save_ignores()
+        self._hc_refresh_ignore_list()
+        try:
+            self.hc_ignore_list.see('end')
+        except Exception:
+            pass
+
+    def hc_delete_ignore(self):
+        """删掉列表里选中的忽略项（可多选）"""
+        try:
+            sel = list(self.hc_ignore_list.curselection())
+        except Exception:
+            sel = []
+        if not sel:
+            self._hc_ignore_msg('先在下面的列表里选中要删除的项。', 'WARN')
+            return
+        removed = []
+        for idx in reversed(sel):
+            if 0 <= idx < len(self._hc_ignore_items):
+                kind, value = self._hc_ignore_items[idx]
+                if kind == 'hash':
+                    self._hc_ignore_hashes.discard(value)
+                else:
+                    self._hc_ignore_ini.discard(value)
+                removed.append(value)
+        self._hc_save_ignores()
+        self._hc_refresh_ignore_list()
+        self._hc_ignore_msg('已删除：{}'.format('、'.join(reversed(removed))), 'DIM')
+
+    def hc_clear_ignore(self):
+        """清空自己添加的忽略项（内置默认不动）"""
+        if not (self._hc_ignore_hashes or self._hc_ignore_ini):
+            self._hc_ignore_msg('没有自己添加的忽略项。', 'DIM')
+            return
+        if not messagebox.askyesno(
+                '清空忽略表', '清空自己添加的忽略项？\n内置忽略（3 个 hash）不受影响。',
+                parent=self.root):
+            return
+        self._hc_ignore_hashes.clear()
+        self._hc_ignore_ini.clear()
+        self._hc_save_ignores()
+        self._hc_refresh_ignore_list()
+        self._hc_ignore_msg('已清空自己添加的忽略项。', 'DIM')
+
+    def start_hc_scan(self):
+        """开始 / 停止扫描。只读检查，不写任何用户文件。"""
+        if self.running:
+            self.cancel_event.set()
+            self.chip.config(text='正在停止…',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.btn_hc_run.config(state='disabled')
+            return
+        target = self.hc_entry.get().strip().strip('"')
+        if not target or not os.path.isdir(target):
+            messagebox.showinfo('提示', '请先选择要检查的文件夹（也可以直接把文件夹拖进窗口）。',
+                                parent=self.root)
+            return
+        self._goto_log_page('检查结果')
+        cfg = _load_config()
+        cfg['hc_folder'] = target
+        _save_config(cfg)
+        self._hc_result = None
+        self.hc_search_entry.delete(0, 'end')
+        self.running = True
+        self.cancel_event = threading.Event()
+        self.btn_hc_run.config(text='■ 停止检查', bg=DANGER, fg='white',
+                               activebackground='#a52f23', activeforeground='white')
+        self.progress.configure(value=0, maximum=100)
+        self.prog_label.config(text='0/0')
+        self.chip.config(text='检查中', bg=ACCENT, fg='#191c22')
+        self._chip_mode = None
+        self.file_label.config(text='正在扫描 {} …'.format(target), fg=ACCENT)
+        self._file_mode = 'busy'
+        self._hc_set_text('正在扫描：{}\n'.format(target))
+        threading.Thread(target=self._hc_worker,
+                         args=(target, sorted(self._hc_ignore_hashes),
+                               sorted(self._hc_ignore_ini)),
+                         daemon=True).start()
+
+    def _hc_worker(self, target, ignore_hashes, ignore_inis):
+        """工作线程：载入忽略项 → 扫描 → 冲突聚合，结果通过队列交给主线程"""
+        try:
+            checker = HashConflictChecker()
+            for note in checker.load_ignore_lists(ignore_hashes, ignore_inis):
+                self.q.put(('hc_msg', 'gray', note))
+            result = checker.scan(
+                target,
+                progress=lambda done, total, name: self.q.put(
+                    ('hc_prog', done, total, name)),
+                cancel=self.cancel_event)
+            if result is None:
+                self.q.put(('hc_aborted',))
+            else:
+                self.q.put(('hc_done', result))
+        except Exception as e:
+            self.q.put(('hc_error', '{}: {}'.format(type(e).__name__, e)))
+
+    def _hc_finish(self, result, aborted=False):
+        self.running = False
+        self._goto_log_page('检查结果')
+        self.btn_hc_run.config(text='▶ 开始检查', bg=ACCENT, fg='#191c22',
+                               activebackground='#ffcf00', activeforeground='#191c22',
+                               state='normal')
+        if aborted:
+            self.chip.config(text='已停止',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(text='已停止扫描（结果未更新）。',
+                                   fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._hc_set_text('已停止扫描（结果未更新）。')
+            self.progress.configure(value=0)
+            self.prog_label.config(text='')
+            return
+        self._hc_result = result
+        self._hc_render()
+        conflicts = result['conflicts']
+        if conflicts:
+            self.chip.config(text='发现冲突',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(
+                text='检查完成：{} 个 ini · {} 个 hash · {} 个 mod · {} 组冲突'.format(
+                    result['files'], result['hashes'], result['mods'], len(conflicts)),
+                fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._log('Hash 冲突检查完成：发现 {} 组 mod 间重复 hash'.format(
+                len(conflicts)), 'accent')
+        else:
+            self.chip.config(text='无冲突 ✔',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(
+                text='检查完成：{} 个 ini · {} 个 hash · {} 个 mod · 未发现冲突'.format(
+                    result['files'], result['hashes'], result['mods']),
+                fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('Hash 冲突检查完成：未发现 mod 之间的重复 hash', 'ok')
+        self.progress.configure(maximum=max(result['files'], 1), value=result['files'])
+        self.prog_label.config(text='{0}/{0}'.format(result['files']))
+
+    def _hc_error(self, msg):
+        self.running = False
+        self._goto_log_page('检查结果')
+        self.btn_hc_run.config(text='▶ 开始检查', bg=ACCENT, fg='#191c22',
+                               activebackground='#ffcf00', activeforeground='#191c22',
+                               state='normal')
+        self.chip.config(text='检查失败',
+                         bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+        self._chip_mode = 'err'
+        self.file_label.config(text='检查失败：{}'.format(msg),
+                               fg=THEMES[self.theme]['STAT_ERR'])
+        self._file_mode = 'err'
+        self._log('Hash 冲突检查失败：{}'.format(msg), 'err')
+        self._hc_set_text('检查失败：{}\n\n请确认扫描目录可读，或换个文件夹重试。'.format(msg))
+        messagebox.showerror('Hash 冲突检查失败', msg, parent=self.root)
+
+    def _hc_render(self):
+        """把结果画进结果区（按当前搜索词过滤）"""
+        result = self._hc_result
+        if not result:
+            self._hc_set_text(HC_INTRO_TEXT)
+            return
+        query = self.hc_search_entry.get().strip()
+        conflicts = HashConflictChecker.search(result['conflicts'], query)
+        parts = [('Hash 冲突检查结果\n', 'hdr'),
+                 ('时间：{}\n'.format(time.strftime('%Y-%m-%d %H:%M:%S')), 'path')]
+        summary = '扫描 {} 个 ini，提取 {} 个 hash，涉及 {} 个 mod；'.format(
+            result['files'], result['hashes'], result['mods'])
+        if result['conflicts']:
+            summary += '发现 {} 组 mod 间重复 hash。'.format(len(result['conflicts']))
+        else:
+            summary += '未发现 mod 之间的重复 hash。'
+        parts.append((summary + '\n', 'warn' if result['conflicts'] else 'ok'))
+        if query:
+            parts.append(('筛选「{}」：{} 组\n'.format(query, len(conflicts)), 'path'))
+        parts.append(('=' * 70 + '\n', 'path'))
+        if not conflicts:
+            if result['conflicts']:
+                parts.append(('\n没有匹配该关键词的冲突。\n', 'warn'))
+            else:
+                parts.append(('\n未发现 mod 之间的重复 hash。\n', 'ok'))
+        # 结果太多时只画前 800 组：一次性塞几万行会把界面卡住
+        shown = conflicts[:800]
+        for i, c in enumerate(shown, 1):
+            parts.append(('\n冲突 #{}\n'.format(i), 'hdr'))
+            parts.append(('  MOD 1: {}\n'.format(c['mod1']), 'mod'))
+            parts.append(('  MOD 2: {}\n'.format(c['mod2']), 'mod'))
+            for d in c['details']:
+                parts.append(('    hash: {}\n'.format(d['hash']), 'hash'))
+                parts.append(('      文件1: {}\n'.format(d['file1']), 'path'))
+                parts.append(('      文件2: {}\n'.format(d['file2']), 'path'))
+        if len(conflicts) > len(shown):
+            parts.append(('\n… 共 {} 组，只显示前 {} 组；用搜索框缩小范围。\n'.format(
+                len(conflicts), len(shown)), 'warn'))
+        self._hc_write(parts)
+
+    def hc_apply_search(self, clear=False):
+        if self.running:
+            return
+        if clear:
+            self.hc_search_entry.delete(0, 'end')
+        if self._hc_result is None:
+            self._hc_set_text(HC_INTRO_TEXT)
+            return
+        self._hc_render()
+
+    def hc_copy_results(self):
+        if self.running:
+            return
+        try:
+            text = self.hc_log.get('1.0', 'end-1c')
+        except Exception:
+            return
+        if not text.strip():
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+        except Exception:
+            return
+        self.file_label.config(text='检查结果已复制到剪贴板。',
+                               fg=THEMES[self.theme]['STAT_OK'])
+        self._file_mode = 'ok'
+        self._log('Hash 冲突检查结果已复制到剪贴板（{} 行）'.format(
+            text.count(NL) + 1), 'ok')
+
+    def hc_clear_results(self):
+        if self.running:
+            return
+        self._hc_result = None
+        self.hc_search_entry.delete(0, 'end')
+        self._hc_set_text(HC_INTRO_TEXT)
+        self.progress.configure(value=0, maximum=100)
+        self.prog_label.config(text='')
+        self.file_label.config(text='就绪。选择文件夹后点「开始检查」。', fg=DIM)
+        self._file_mode = None
+        self.chip.config(text='就绪', bg=THEMES[self.theme]['CARD2'], fg=DIM)
+        self._chip_mode = None
+
+    # ---------------- RabbitFX 修复：独立面板 ----------------
+    def _build_rf_panel(self, host):
+        """RabbitFX 修复面板：选一个 mod 文件夹（或整个 Mods），
+        扫 ini 把旧写法换成 RabbitFX 6.0 之后的新格式。日志/进度复用底部。"""
+        cfg = _load_config()
+        top = tk.Frame(host, bg=BG)
+        top.pack(fill='x', padx=12, pady=(10, 0))
+        tk.Label(top, text='RabbitFX 修复', bg=BG, fg=TEXT,
+                 font=(FONT, 10, 'bold')).pack(side='left', padx=(4, 10))
+        tk.Label(top, text='把旧版 RabbitFX 发光代码改成 6.0 之后的新写法',
+                 bg=BG, fg=DIM, font=(FONT, 8)).pack(side='left')
+
+        card = tk.Frame(host, bg=CARD)
+        card.pack(fill='x', padx=12, pady=(6, 0))
+        card.columnconfigure(1, weight=1)
+        tk.Label(card, text='修复目标路径', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=0, column=0, padx=(14, 8), pady=(8, 3), sticky='w')
+        self.rf_entry = self._entry(card)
+        self.rf_entry.grid(row=0, column=1, pady=(8, 3), sticky='ew')
+        self.rf_pick = self._btn(card, '选择文件夹', self.pick_rf)
+        self.rf_pick.grid(row=0, column=2, padx=(8, 4), pady=(8, 3))
+        self.rf_clear = self._btn(card, '清空', self.clear_rf)
+        self.rf_clear.grid(row=0, column=3, padx=(0, 14), pady=(8, 3))
+        self.rf_tip = tk.Label(
+            card, text='选一个 mod 文件夹或整个 Mods 文件夹；会扫描里面所有 .ini'
+                       '（含子文件夹，跳过 DISABLED_ 开头和 desktop.ini）。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.rf_tip.grid(row=1, column=0, columnspan=4, padx=14, pady=(0, 4),
+                         sticky='w')
+        self.rf_rules = tk.Label(
+            card, text='修复内容：ps-t17 → Resource\\RabbitFX\\GlowMap；'
+                       'ps-t18 → Resource\\RabbitFX\\FXMap；'
+                       'Resource\\RabbitFX\\GlowMap / FXMap / Diffuse / Lightmap / '
+                       'Materialmap / Stockingmap 缺 ref 的旧写法 → 补成新格式。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.rf_rules.grid(row=2, column=0, columnspan=4, padx=14, pady=(0, 3),
+                           sticky='w')
+        self.rf_note = tk.Label(
+            card, text='改前自动备份为 DISABLED_RABBITFXBACKUP_原文件名.ini'
+                       '（已存在则保留最早那份）；「↩ 还原」用备份覆盖当前 ini。'
+                       '请先跑完版本 Hash 修复、索引与顶点修复，再跑这个。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.rf_note.grid(row=3, column=0, columnspan=4, padx=14, pady=(0, 8),
+                          sticky='w')
+        self.rf_entry.insert(0, str(cfg.get('rf_folder') or ''))
+        self.rf_entry.bind('<Return>', lambda e: self.start_rf('fix'))
+        self._bind_wrap(host, (self.rf_tip, self.rf_rules, self.rf_note))
+
+    def pick_rf(self):
+        d = filedialog.askdirectory(parent=self.root,
+                                    title='选择要修复 RabbitFX 的 mod 文件夹')
+        if d:
+            self._rf_set_path(os.path.abspath(d))
+
+    def _rf_set_path(self, path):
+        clean = clean_gui_path(path) or path
+        self.rf_entry.delete(0, 'end')
+        self.rf_entry.insert(0, clean)
+        cfg = _load_config()
+        cfg['rf_folder'] = clean
+        _save_config(cfg)
+        self._log('RabbitFX 修复目标: {}'.format(self.rf_entry.get()), 'accent')
+
+    def clear_rf(self):
+        self.rf_entry.delete(0, 'end')
+        cfg = _load_config()
+        cfg.pop('rf_folder', None)
+        _save_config(cfg)
+        self._log('已清空 RabbitFX 修复的目标路径', 'gray')
+
+    def start_rf(self, action):
+        """action = 'fix' 修复 / 'restore' 还原。只处理 ini，不碰 buf。"""
+        if getattr(self, '_updating', False):
+            messagebox.showinfo('提示', '正在检查/下载更新，请稍候再处理。', parent=self.root)
+            return
+        if self.running:
+            self.cancel_event.set()
+            self.chip.config(text='正在停止…',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.btn_rf_run.config(state='disabled')
+            return
+        target = self.rf_entry.get().strip().strip('"')
+        if not target or not os.path.isdir(target):
+            messagebox.showinfo('提示', '请先选择要处理的文件夹（也可以直接把文件夹拖进窗口）。',
+                                parent=self.root)
+            return
+        if action == 'restore':
+            ok = messagebox.askyesno(
+                '确认还原',
+                '用 DISABLED_RABBITFXBACKUP_*.ini 备份覆盖回原 ini？\n\n'
+                '· 当前 ini 会被备份内容替换\n'
+                '· 没有备份的 ini 跳过\n'
+                '· 还原后再想撤销，只能靠你自己另外留的备份\n\n'
+                '确定开始还原吗？', parent=self.root)
+        else:
+            ok = messagebox.askyesno(
+                '确认修复',
+                '扫描并修复这个文件夹里的 RabbitFX 旧写法？\n\n'
+                '{}\n\n'
+                '改前会自动备份；只改 ini，不动缓冲区。确定开始吗？'.format(target),
+                parent=self.root)
+        if not ok:
+            return
+        cfg = _load_config()
+        cfg['rf_folder'] = target
+        _save_config(cfg)
+        self._show_full_log()
+        self.running = True
+        self.cancel_event = threading.Event()
+        self.btn_rf_run.config(text='■ 停止', bg=DANGER, fg='white',
+                               activebackground='#a52f23', activeforeground='white')
+        self.btn_rf_restore.config(state='disabled')
+        self.progress.configure(value=0, maximum=100)
+        self.prog_label.config(text='0/0')
+        self.chip.config(text='还原中' if action == 'restore' else '修复中',
+                         bg=ACCENT, fg='#191c22')
+        self._chip_mode = None
+        self.file_label.config(text='正在扫描 {} …'.format(target), fg=ACCENT)
+        self._file_mode = 'busy'
+        self._log('=' * 62, 'gray')
+        self._log('开始{}：{}'.format('还原' if action == 'restore' else 'RabbitFX 修复',
+                                      target), 'accent')
+        self._log('=' * 62, 'gray')
+        threading.Thread(target=self._rf_worker, args=(target, action),
+                         daemon=True).start()
+
+    def _rf_worker(self, target, action):
+        """工作线程：逐文件改 ini / 还原备份，日志与进度通过队列回主线程"""
+        try:
+            progress = lambda done, total, name: self.q.put(
+                ('rf_prog', done, total, name))
+            log = lambda text, tag=None: self.q.put(('rf_msg', text, tag))
+            if action == 'restore':
+                stats = rabbitfx_restore(target, progress=progress,
+                                         cancel=self.cancel_event, log=log)
+            else:
+                stats = rabbitfx_fix(target, progress=progress,
+                                     cancel=self.cancel_event, log=log)
+            if stats is None:
+                self.q.put(('rf_aborted', action))
+            else:
+                self.q.put(('rf_done', action, stats))
+        except Exception as e:
+            self.q.put(('rf_error', '{}: {}'.format(type(e).__name__, e)))
+
+    def _rf_reset_buttons(self):
+        self.running = False
+        self.btn_rf_run.config(text='▶ 开始修复', bg=ACCENT, fg='#191c22',
+                               activebackground='#ffcf00', activeforeground='#191c22',
+                               state='normal')
+        self.btn_rf_restore.config(state='normal')
+
+    def _rf_finish(self, action, stats, aborted=False):
+        self._rf_reset_buttons()
+        if aborted:
+            self.chip.config(text='已停止',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(text='已停止（已处理的文件保持现状）。',
+                                   fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._log('已停止：已处理的文件保持现状。', 'warn')
+            return
+        self.progress.configure(value=1, maximum=1)
+        self.prog_label.config(text='')
+        if action == 'restore':
+            failed = stats['failed']
+            if failed:
+                self.chip.config(text='部分失败',
+                                 bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+                self._chip_mode = 'err'
+                self.file_label.config(
+                    text='还原完成：{} 个已退回 · {} 个失败（详见日志）'.format(
+                        stats['restored'], failed),
+                    fg=THEMES[self.theme]['STAT_ERR'])
+                self._file_mode = 'err'
+                self._log('还原完成（有失败）：恢复 {} · 失败 {}'.format(
+                    stats['restored'], failed), 'warn')
+            elif stats['restored']:
+                self.chip.config(text='还原完成 ✔',
+                                 bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+                self._chip_mode = 'ok'
+                self.file_label.config(
+                    text='还原完成：{} 个 ini 已用备份退回'.format(stats['restored']),
+                    fg=THEMES[self.theme]['STAT_OK'])
+                self._file_mode = 'ok'
+                self._log('还原完成：{} 个 ini 已用备份退回'.format(
+                    stats['restored']), 'ok')
+            else:
+                self.chip.config(text='无备份',
+                                 bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+                self._chip_mode = 'warn'
+                self.file_label.config(
+                    text='没有找到 DISABLED_RABBITFXBACKUP_*.ini 备份。',
+                    fg=THEMES[self.theme]['STAT_WARN'])
+                self._file_mode = 'warn'
+                self._log('没有找到 DISABLED_RABBITFXBACKUP_*.ini 备份。', 'warn')
+            self._log('-' * 62, 'gray')
+            return
+        errors = stats['errors']
+        touched = stats['fixed_files']
+        summary = '扫描 {} 个 ini · 修复 {} 个文件 / {} 行 · 新备份 {} · 保留旧备份 {}'.format(
+            stats['scanned'], touched, stats['fixed_lines'],
+            stats['backups'], stats['kept'])
+        if errors:
+            self.chip.config(text='部分失败',
+                             bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+            self._chip_mode = 'err'
+            self.file_label.config(text='{} · 失败 {}'.format(summary, errors),
+                                   fg=THEMES[self.theme]['STAT_ERR'])
+            self._file_mode = 'err'
+            self._log('RabbitFX 修复完成（有失败）：{} · 失败 {}'.format(
+                summary, errors), 'warn')
+        elif touched:
+            self.chip.config(text='修复完成 ✔',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(text=summary, fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('RabbitFX 修复完成：{}'.format(summary), 'ok')
+        else:
+            self.chip.config(text='无需修复',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(
+                text='{} · 没有需要改的行'.format(summary),
+                fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('RabbitFX 修复：没有需要改的行（{}）'.format(summary), 'gray')
+        self._log('-' * 62, 'gray')
+
+    def _rf_error(self, msg):
+        self._rf_reset_buttons()
+        self.chip.config(text='处理失败',
+                         bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+        self._chip_mode = 'err'
+        self.file_label.config(text='RabbitFX 处理失败：{}'.format(msg),
+                               fg=THEMES[self.theme]['STAT_ERR'])
+        self._file_mode = 'err'
+        self._log('RabbitFX 处理失败：{}'.format(msg), 'err')
+        messagebox.showerror('RabbitFX 处理失败', msg, parent=self.root)
+
+    # ---------------- 脸部冲突修复：独立面板 ----------------
+    def _build_fc_panel(self, host):
+        """脸部冲突修复面板：目标路径 + 可选外部哈希表 + 预览开关。
+        日志/进度复用底部。"""
+        cfg = _load_config()
+        top = tk.Frame(host, bg=BG)
+        top.pack(fill='x', padx=12, pady=(10, 0))
+        tk.Label(top, text='脸部冲突修复', bg=BG, fg=TEXT,
+                 font=(FONT, 10, 'bold')).pack(side='left', padx=(4, 10))
+        tk.Label(top, text='不同角色 mod 共用 position hash 导致的互相顶掉',
+                 bg=BG, fg=DIM, font=(FONT, 8)).pack(side='left')
+
+        card = tk.Frame(host, bg=CARD)
+        card.pack(fill='x', padx=12, pady=(6, 0))
+        card.columnconfigure(1, weight=1)
+        tk.Label(card, text='修复目标路径', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=0, column=0, padx=(14, 8), pady=(8, 3), sticky='w')
+        self.fc_entry = self._entry(card)
+        self.fc_entry.grid(row=0, column=1, pady=(8, 3), sticky='ew')
+        self.fc_pick = self._btn(card, '选择文件夹', self.pick_fc)
+        self.fc_pick.grid(row=0, column=2, padx=(8, 4), pady=(8, 3))
+        self.fc_clear = self._btn(card, '清空', self.clear_fc)
+        self.fc_clear.grid(row=0, column=3, padx=(0, 14), pady=(8, 3))
+        self.fc_tip = tk.Label(
+            card, text='只选一个 mod 文件夹；扫描所有 .ini，跳过 DISABLED_ 开头。'
+                       '文件夹里 .ini 达到 10 个默认拒绝，可强制继续（有风险）。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.fc_tip.grid(row=1, column=0, columnspan=4, padx=14, pady=(0, 4),
+                         sticky='w')
+
+        tk.Label(card, text='添加哈希', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=2, column=0, padx=(14, 8), pady=(3, 3), sticky='w')
+        addrow = tk.Frame(card, bg=CARD)
+        addrow.grid(row=2, column=1, columnspan=3, padx=(0, 14), pady=(3, 3),
+                    sticky='ew')
+
+        def _fc_input(parent, label):
+            box = tk.Frame(parent, bg=CARD)
+            tk.Label(box, text=label, bg=CARD, fg=DIM,
+                     font=(FONT, 8)).pack(anchor='w')
+            ent = self._entry(box)
+            ent.pack(fill='x', expand=True)
+            return box, ent
+
+        box, self.fc_name_entry = _fc_input(addrow, '角色名')
+        self.fc_name_entry.configure(width=10)
+        box.grid(row=0, column=0, sticky='ew')
+        addrow.columnconfigure(0, weight=0, minsize=90)
+        box, self.fc_pos_entry = _fc_input(addrow, 'position（要迁移）')
+        box.grid(row=0, column=1, padx=(6, 0), sticky='ew')
+        addrow.columnconfigure(1, weight=1)
+        box, self.fc_blend_entry = _fc_input(addrow, 'blend（迁移到这里）')
+        box.grid(row=0, column=2, padx=(6, 0), sticky='ew')
+        addrow.columnconfigure(2, weight=1)
+        box, self.fc_wall_entry = _fc_input(addrow, '背景 / 变体（可选）')
+        box.grid(row=0, column=3, padx=(6, 0), sticky='ew')
+        addrow.columnconfigure(3, weight=1)
+        self.fc_add_btn = self._btn(addrow, '添加', self.fc_add_vb)
+        self.fc_add_btn.grid(row=0, column=4, padx=(6, 0), sticky='s')
+        for _ent in (self.fc_name_entry, self.fc_pos_entry,
+                     self.fc_blend_entry, self.fc_wall_entry):
+            _ent.bind('<Return>', lambda e: self.fc_add_vb())
+        self.fc_vb_msg = tk.Label(
+            card, text='至少填 position 或 blend 其中一项；多个 hash 用逗号分隔。'
+                       '背景 / 变体只保留 hash，不迁移内容。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', anchor='w',
+            wraplength=820)
+        self.fc_vb_msg.grid(row=3, column=0, columnspan=4, padx=14, pady=(0, 3),
+                            sticky='ew')
+        self._fc_vb_msg_text = self.fc_vb_msg.cget('text')
+        self._fc_vb_msg_role = 'DIM'
+
+        tk.Label(card, text='已添加', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=4, column=0, padx=(14, 8), pady=(3, 4), sticky='nw')
+        lrow = tk.Frame(card, bg=CARD)
+        lrow.grid(row=4, column=1, columnspan=3, padx=(0, 14), pady=(3, 4),
+                  sticky='ew')
+        lrow.columnconfigure(0, weight=1)
+        self.fc_vb_list = tk.Listbox(
+            lrow, height=2, selectmode='extended', relief='flat',
+            exportselection=False, bg=CARD2, fg=TEXT, font=('Consolas', 9),
+            activestyle='none', selectbackground=ACCENT,
+            selectforeground='#191c22', highlightthickness=1,
+            highlightbackground=LINE, highlightcolor=ACCENT)
+        self.fc_vb_list.grid(row=0, column=0, sticky='ew')
+        lsb = tk.Scrollbar(lrow, orient='vertical', command=self.fc_vb_list.yview)
+        self.fc_vb_list.configure(yscrollcommand=lsb.set)
+        lsb.grid(row=0, column=1, sticky='ns')
+        btncol = tk.Frame(lrow, bg=CARD)
+        btncol.grid(row=0, column=2, sticky='ns', padx=(6, 0))
+        self.fc_vb_del = self._btn(btncol, '删除选中', self.fc_delete_vb)
+        self.fc_vb_del.pack(fill='x')
+        self.fc_vb_clear = self._btn(btncol, '清空', self.fc_clear_vb)
+        self.fc_vb_clear.pack(fill='x', pady=(4, 0))
+        self.fc_rules = tk.Label(
+            card, text='内置哈希表始终生效（露西 / 青衣）；下面自己添加的项存进 '
+                       'zzz_fix_设置.json，和内置合并。游戏更新后把新 hash 加进来即可。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.fc_rules.grid(row=5, column=0, columnspan=4, padx=14, pady=(0, 4),
+                           sticky='w')
+
+        self.fc_preview = tk.BooleanVar(value=bool(cfg.get('fc_preview')))
+        self.fc_chk_preview = tk.Checkbutton(
+            card, text='只预览，不写入文件', variable=self.fc_preview,
+            bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
+            selectcolor=CARD2, font=(FONT, 9), highlightthickness=0,
+            cursor='hand2', command=self._fc_save_preview)
+        self.fc_chk_preview.grid(row=6, column=0, columnspan=4, padx=14,
+                                 pady=(2, 2), sticky='w')
+        self.fc_note = tk.Label(
+            card, text='改前自动备份为 原文件名.ini.bak（已有备份则 .bak1、.bak2…）；'
+                       '「↩ 还原」用最早那份 .bak 覆盖当前 ini，备份文件保留不删。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.fc_note.grid(row=7, column=0, columnspan=4, padx=14, pady=(0, 8),
+                          sticky='w')
+        self.fc_entry.insert(0, str(cfg.get('fc_folder') or ''))
+        raw_vb = cfg.get('fc_vb_extra')
+        self._fc_vb_items = []
+        if isinstance(raw_vb, list):
+            for item in raw_vb:
+                if not (isinstance(item, (list, tuple)) and len(item) == 3):
+                    continue
+                name = str(item[0]).strip()
+                key = str(item[1]).strip()
+                h = str(item[2]).strip().lower()
+                if name and key in FC_VB_KEYS and FC_HASH_RE.fullmatch(h):
+                    self._fc_vb_items.append((name, key, h))
+        self._fc_refresh_vb_list()
+        self.fc_entry.bind('<Return>', lambda e: self.start_fc('fix'))
+        self._bind_wrap(host, (self.fc_tip, self.fc_vb_msg,
+                               self.fc_rules, self.fc_note))
+
+    def _fc_save_preview(self):
+        cfg = _load_config()
+        cfg['fc_preview'] = bool(self.fc_preview.get())
+        _save_config(cfg)
+
+    def pick_fc(self):
+        d = filedialog.askdirectory(parent=self.root,
+                                    title='选择要修复脸部冲突的 mod 文件夹')
+        if d:
+            self._fc_set_path(os.path.abspath(d))
+
+    def _fc_set_path(self, path):
+        if not self._check_single_mod_limit(path, '脸部冲突修复'):
+            return
+        clean = clean_gui_path(path) or path
+        self.fc_entry.delete(0, 'end')
+        self.fc_entry.insert(0, clean)
+        cfg = _load_config()
+        cfg['fc_folder'] = clean
+        _save_config(cfg)
+        self._log('脸部冲突修复目标: {}'.format(self.fc_entry.get()), 'accent')
+
+    def clear_fc(self):
+        self.fc_entry.delete(0, 'end')
+        cfg = _load_config()
+        cfg.pop('fc_folder', None)
+        _save_config(cfg)
+        self._log('已清空脸部冲突修复的目标路径', 'gray')
+
+    def _fc_vb_msg(self, text, role='DIM'):
+        """哈希表输入框下面那行提示：按角色取当前主题色"""
+        p = THEMES.get(getattr(self, 'theme', None) or 'dark', THEMES['dark'])
+        color = {'OK': p['TAG_OK'], 'WARN': p['TAG_WARN'], 'DIM': p['DIM']}.get(
+            role, p['DIM'])
+        self._fc_vb_msg_text = text
+        self._fc_vb_msg_role = role
+        try:
+            self.fc_vb_msg.config(text=text, fg=color)
+        except Exception:
+            pass
+
+    def _fc_save_vb(self):
+        """自己添加的哈希存进设置文件，和内置表合并使用"""
+        cfg = _load_config()
+        cfg['fc_vb_extra'] = [list(t) for t in self._fc_vb_items]
+        _save_config(cfg)
+
+    def _fc_refresh_vb_list(self):
+        try:
+            self.fc_vb_list.delete(0, 'end')
+        except Exception:
+            return
+        for name, key, h in self._fc_vb_items:
+            self.fc_vb_list.insert('end', '{}  {}  {}'.format(name, key, h))
+
+    def fc_add_vb(self):
+        """角色名 + position / blend（背景可选）一次加进哈希表；
+        多个 hash 用逗号分隔。position 是迁移来源，blend 是迁移目标。"""
+        name = self.fc_name_entry.get().strip() or '自定义'
+        sources = (
+            ('position_vb', 'position', self.fc_pos_entry),
+            ('blend_vb', 'blend', self.fc_blend_entry),
+            ('position_wallpaper_vb', '背景/变体', self.fc_wall_entry),
+        )
+        added = []
+        provided = 0
+        for key, label, entry in sources:
+            parts = [p for p in re.split(r'[,，;；\s]+', entry.get().strip()) if p]
+            if not parts:
+                continue
+            provided += 1
+            bad = [p for p in parts if not FC_HASH_RE.fullmatch(p)]
+            if bad:
+                self._fc_vb_msg('{} 里这些不是 8 位十六进制哈希：{}'.format(
+                    label, '、'.join(bad)), 'WARN')
+                return
+            for p in parts:
+                h = p.lower()
+                dup = any(n.casefold() == name.casefold() and k == key and hv == h
+                          for n, k, hv in self._fc_vb_items)
+                if dup:
+                    continue
+                self._fc_vb_items.append((name, key, h))
+                added.append(h)
+        if not provided:
+            self._fc_vb_msg('至少填 position 或 blend 中的一项。', 'WARN')
+            return
+        if not added:
+            self._fc_vb_msg('这些 hash 已经在列表里了。', 'DIM')
+            for _, _, entry in sources:
+                entry.delete(0, 'end')
+            return
+        self._fc_save_vb()
+        self._fc_refresh_vb_list()
+        for _, _, entry in sources:
+            entry.delete(0, 'end')
+        try:
+            self.fc_vb_list.see('end')
+        except Exception:
+            pass
+        self._fc_vb_msg('已添加 {} 个 hash（{}）。'.format(len(added), name), 'OK')
+
+    def fc_delete_vb(self):
+        """删掉列表里选中的自定义哈希（内置表不受影响）"""
+        try:
+            sel = list(self.fc_vb_list.curselection())
+        except Exception:
+            sel = []
+        if not sel:
+            self._fc_vb_msg('先在下面的列表里选中要删除的项。', 'WARN')
+            return
+        removed = []
+        for idx in reversed(sel):
+            if 0 <= idx < len(self._fc_vb_items):
+                name, key, h = self._fc_vb_items.pop(idx)
+                removed.append(h)
+        self._fc_save_vb()
+        self._fc_refresh_vb_list()
+        self._fc_vb_msg('已删除：{}'.format('、'.join(reversed(removed))), 'DIM')
+
+    def fc_clear_vb(self):
+        """清空自己添加的哈希（内置表不动）"""
+        if not self._fc_vb_items:
+            self._fc_vb_msg('列表里还没有自己添加的哈希。', 'DIM')
+            return
+        if not messagebox.askyesno(
+                '清空哈希表', '清空自己添加的哈希？\n内置哈希表（露西 / 青衣）不受影响。',
+                parent=self.root):
+            return
+        self._fc_vb_items = []
+        self._fc_save_vb()
+        self._fc_refresh_vb_list()
+        self._fc_vb_msg('已清空自己添加的哈希。', 'DIM')
+
+    def start_fc(self, action):
+        """action = 'fix' 修复 / 'restore' 还原"""
+        if getattr(self, '_updating', False):
+            messagebox.showinfo('提示', '正在检查/下载更新，请稍候再处理。', parent=self.root)
+            return
+        if self.running:
+            self.cancel_event.set()
+            self.chip.config(text='正在停止…',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.btn_fc_run.config(state='disabled')
+            return
+        target = self.fc_entry.get().strip().strip('"')
+        if not target or not os.path.isdir(target):
+            messagebox.showinfo('提示', '请先选择要处理的文件夹（也可以直接把文件夹拖进窗口）。',
+                                parent=self.root)
+            return
+        if not self._check_single_mod_limit(target, '脸部冲突修复'):
+            return
+        apply = not bool(self.fc_preview.get())
+        if action == 'restore':
+            ok = messagebox.askyesno(
+                '确认还原',
+                '用最早那份 .ini.bak 备份覆盖回原 ini？\n\n'
+                '· 当前 ini 会被备份内容替换\n'
+                '· 备份文件保留，不会删除\n\n确定开始还原吗？', parent=self.root)
+            if not ok:
+                return
+        elif apply:
+            ok = messagebox.askyesno(
+                '确认修复',
+                '扫描并修复这个文件夹里的角色冲突？\n\n{}\n\n'
+                '改前会自动备份为 .ini.bak；只改 ini，不动缓冲区。确定开始吗？'.format(
+                    target), parent=self.root)
+            if not ok:
+                return
+        cfg = _load_config()
+        cfg['fc_folder'] = target
+        cfg['fc_preview'] = bool(self.fc_preview.get())
+        _save_config(cfg)
+        self._show_full_log()
+        self.running = True
+        self.cancel_event = threading.Event()
+        self.btn_fc_run.config(text='■ 停止', bg=DANGER, fg='white',
+                               activebackground='#a52f23', activeforeground='white')
+        self.btn_fc_restore.config(state='disabled')
+        self.progress.configure(value=0, maximum=100)
+        self.prog_label.config(text='0/0')
+        self.chip.config(text='还原中' if action == 'restore'
+                         else ('预览中' if not apply else '修复中'),
+                         bg=ACCENT, fg='#191c22')
+        self._chip_mode = None
+        self.file_label.config(text='正在扫描 {} …'.format(target), fg=ACCENT)
+        self._file_mode = 'busy'
+        self._log('=' * 62, 'gray')
+        self._log('开始{}：{}'.format(
+            '还原' if action == 'restore' else
+            ('脸部冲突预览' if not apply else '脸部冲突修复'), target), 'accent')
+        self._log('=' * 62, 'gray')
+        threading.Thread(target=self._fc_worker,
+                         args=(target, list(self._fc_vb_items), apply, action),
+                         daemon=True).start()
+
+    def _fc_worker(self, target, extra_entries, apply, action):
+        try:
+            progress = lambda done, total, name: self.q.put(
+                ('fc_prog', done, total, name))
+            log = lambda text, tag=None: self.q.put(('fc_msg', text, tag))
+            if action == 'restore':
+                stats = faceconflict_restore(target, progress=progress,
+                                             cancel=self.cancel_event, log=log)
+            else:
+                stats = faceconflict_fix(target, extra_entries=extra_entries,
+                                         apply=apply, progress=progress,
+                                         cancel=self.cancel_event, log=log)
+            if stats is None:
+                self.q.put(('fc_aborted', action))
+            else:
+                self.q.put(('fc_done', action, stats, apply))
+        except Exception as e:
+            self.q.put(('fc_error', '{}: {}'.format(type(e).__name__, e)))
+
+    def _fc_reset_buttons(self):
+        self.running = False
+        self.btn_fc_run.config(text='▶ 开始修复', bg=ACCENT, fg='#191c22',
+                               activebackground='#ffcf00', activeforeground='#191c22',
+                               state='normal')
+        self.btn_fc_restore.config(state='normal')
+
+    def _fc_finish(self, action, stats, apply=True, aborted=False):
+        self._fc_reset_buttons()
+        if aborted:
+            self.chip.config(text='已停止',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(text='已停止（已处理的文件保持现状）。',
+                                   fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._log('已停止：已处理的文件保持现状。', 'warn')
+            return
+        self.progress.configure(value=1, maximum=1)
+        self.prog_label.config(text='')
+        if action == 'restore':
+            failed = stats['failed']
+            if failed:
+                self.chip.config(text='部分失败',
+                                 bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+                self._chip_mode = 'err'
+                self.file_label.config(
+                    text='还原完成：{} 个已退回 · {} 个失败（详见日志）'.format(
+                        stats['restored'], failed),
+                    fg=THEMES[self.theme]['STAT_ERR'])
+                self._file_mode = 'err'
+                self._log('还原完成（有失败）：恢复 {} · 失败 {}'.format(
+                    stats['restored'], failed), 'warn')
+            elif stats['restored']:
+                self.chip.config(text='还原完成 ✔',
+                                 bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+                self._chip_mode = 'ok'
+                self.file_label.config(
+                    text='还原完成：{} 个 ini 已用最早备份退回'.format(stats['restored']),
+                    fg=THEMES[self.theme]['STAT_OK'])
+                self._file_mode = 'ok'
+                self._log('还原完成：{} 个 ini 已用最早备份退回'.format(
+                    stats['restored']), 'ok')
+            else:
+                self.chip.config(text='无备份',
+                                 bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+                self._chip_mode = 'warn'
+                self.file_label.config(text='没有找到 .ini.bak 备份。',
+                                       fg=THEMES[self.theme]['STAT_WARN'])
+                self._file_mode = 'warn'
+                self._log('没有找到 .ini.bak 备份。', 'warn')
+            self._log('-' * 62, 'gray')
+            return
+        summary = ('检查 {} 个 ini · 修复 {} · 预览需改 {} · 有发现 {} · 失败 {}'.format(
+            stats['files'], stats['fixed'], stats['preview'],
+            stats['noticed'], stats['errors']))
+        if stats['errors']:
+            self.chip.config(text='部分失败',
+                             bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+            self._chip_mode = 'err'
+            self.file_label.config(text=summary, fg=THEMES[self.theme]['STAT_ERR'])
+            self._file_mode = 'err'
+            self._log('脸部冲突处理完成（有失败）：{}'.format(summary), 'warn')
+        elif stats['fixed']:
+            self.chip.config(text='修复完成 ✔',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(text=summary, fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('脸部冲突修复完成：{}'.format(summary), 'ok')
+        elif stats['preview']:
+            self.chip.config(text='预览完成',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(text=summary + '（预览模式，未写入）',
+                                   fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._log('脸部冲突预览完成（未写入）：{}'.format(summary), 'warn')
+        else:
+            self.chip.config(text='无需修复',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(text=summary, fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('脸部冲突修复：没有需要修改的文件（{}）'.format(summary), 'gray')
+        self._log('-' * 62, 'gray')
+
+    def _fc_error(self, msg):
+        self._fc_reset_buttons()
+        self.chip.config(text='处理失败',
+                         bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+        self._chip_mode = 'err'
+        self.file_label.config(text='脸部冲突处理失败：{}'.format(msg),
+                               fg=THEMES[self.theme]['STAT_ERR'])
+        self._file_mode = 'err'
+        self._log('脸部冲突处理失败：{}'.format(msg), 'err')
+        messagebox.showerror('脸部冲突处理失败', msg, parent=self.root)
+
+    # ---------------- 贴图光照修复：独立面板 ----------------
+    def _build_tx_panel(self, host):
+        """贴图光照修复：旧 ps-t3/4/5/6 槽位写法换成 SlotFix 新格式。"""
+        cfg = _load_config()
+        top = tk.Frame(host, bg=BG)
+        top.pack(fill='x', padx=12, pady=(10, 0))
+        tk.Label(top, text='贴图光照修复', bg=BG, fg=TEXT,
+                 font=(FONT, 10, 'bold')).pack(side='left', padx=(4, 10))
+        tk.Label(top, text='旧槽位贴图改成 SlotFix 新格式（光照变暗 / 阴影线条 / 贴图错乱）',
+                 bg=BG, fg=DIM, font=(FONT, 8)).pack(side='left')
+
+        card = tk.Frame(host, bg=CARD)
+        card.pack(fill='x', padx=12, pady=(6, 0))
+        card.columnconfigure(1, weight=1)
+        tk.Label(card, text='修复目标路径', bg=CARD, fg=TEXT, font=(FONT, 9)).grid(
+            row=0, column=0, padx=(14, 8), pady=(8, 3), sticky='w')
+        self.tx_entry = self._entry(card)
+        self.tx_entry.grid(row=0, column=1, pady=(8, 3), sticky='ew')
+        self.tx_pick = self._btn(card, '选择文件夹', self.pick_tx)
+        self.tx_pick.grid(row=0, column=2, padx=(8, 4), pady=(8, 3))
+        self.tx_clear = self._btn(card, '清空', self.clear_tx)
+        self.tx_clear.grid(row=0, column=3, padx=(0, 14), pady=(8, 3))
+        self.tx_tip = tk.Label(
+            card, text='只选一个 mod 文件夹；扫描所有 .ini，跳过文件名含 disabled / '
+                       'Materia / SlotFix / RabbitFX 的文件；.ini 达到 10 个默认拒绝，可强制继续（有风险）。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.tx_tip.grid(row=1, column=0, columnspan=4, padx=14, pady=(0, 4),
+                         sticky='w')
+        self.tx_rules = tk.Label(
+            card, text='修复内容：ps-t3 / t4 / t5 / t6 → Resource\\ZZMI\\Diffuse / '
+                       'NormalMap / LightMap / MaterialMap，并按需要补 '
+                       'run = CommandList\\ZZMI\\SetTextures；旧 if ps-t7 / $censor '
+                       '分支会被注释掉。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.tx_rules.grid(row=2, column=0, columnspan=4, padx=14, pady=(0, 4),
+                           sticky='w')
+        self.tx_note = tk.Label(
+            card, text='改前自动备份为 disabled_beifen_原文件名.ini（已有则 _1、_2…）；'
+                       '「↩ 还原」用最早那份备份覆盖当前 ini，备份文件保留。'
+                       'XXMI 自带 SlotFix 支持，不用再装插件；非 XXMI 用户需要把 SlotFix 放进 Mods。',
+            bg=CARD, fg=DIM, font=(FONT, 8), justify='left', wraplength=820)
+        self.tx_note.grid(row=3, column=0, columnspan=4, padx=14, pady=(0, 8),
+                          sticky='w')
+        self.tx_entry.insert(0, str(cfg.get('tx_folder') or ''))
+        self.tx_entry.bind('<Return>', lambda e: self.start_tx('fix'))
+        self._bind_wrap(host, (self.tx_tip, self.tx_rules, self.tx_note))
+
+    def pick_tx(self):
+        d = filedialog.askdirectory(parent=self.root,
+                                    title='选择要修复贴图光照的 mod 文件夹')
+        if d:
+            self._tx_set_path(os.path.abspath(d))
+
+    def _tx_set_path(self, path):
+        if not self._check_single_mod_limit(path, '贴图光照修复'):
+            return
+        clean = clean_gui_path(path) or path
+        self.tx_entry.delete(0, 'end')
+        self.tx_entry.insert(0, clean)
+        cfg = _load_config()
+        cfg['tx_folder'] = clean
+        _save_config(cfg)
+        self._log('贴图光照修复目标: {}'.format(self.tx_entry.get()), 'accent')
+
+    def clear_tx(self):
+        self.tx_entry.delete(0, 'end')
+        cfg = _load_config()
+        cfg.pop('tx_folder', None)
+        _save_config(cfg)
+        self._log('已清空贴图光照修复的目标路径', 'gray')
+
+    def start_tx(self, action):
+        """action = 'fix' 修复 / 'restore' 还原"""
+        if getattr(self, '_updating', False):
+            messagebox.showinfo('提示', '正在检查/下载更新，请稍候再处理。', parent=self.root)
+            return
+        if self.running:
+            self.cancel_event.set()
+            self.chip.config(text='正在停止…',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.btn_tx_run.config(state='disabled')
+            return
+        target = self.tx_entry.get().strip().strip('"')
+        if not target or not os.path.isdir(target):
+            messagebox.showinfo('提示', '请先选择要处理的文件夹（也可以直接把文件夹拖进窗口）。',
+                                parent=self.root)
+            return
+        if not self._check_single_mod_limit(target, '贴图光照修复'):
+            return
+        if action == 'restore':
+            ok = messagebox.askyesno(
+                '确认还原',
+                '用最早那份 disabled_beifen_ 备份覆盖回原 ini？\n\n'
+                '· 当前 ini 会被备份内容替换\n'
+                '· 备份文件保留，不会删除\n\n确定开始还原吗？', parent=self.root)
+        else:
+            ok = messagebox.askyesno(
+                '确认修复',
+                '扫描并修复这个文件夹里的槽位贴图写法？\n\n{}\n\n'
+                '改前会自动备份；只改 ini，不动缓冲区。确定开始吗？'.format(target),
+                parent=self.root)
+        if not ok:
+            return
+        cfg = _load_config()
+        cfg['tx_folder'] = target
+        _save_config(cfg)
+        self._show_full_log()
+        self.running = True
+        self.cancel_event = threading.Event()
+        self.btn_tx_run.config(text='■ 停止', bg=DANGER, fg='white',
+                               activebackground='#a52f23', activeforeground='white')
+        self.btn_tx_restore.config(state='disabled')
+        self.progress.configure(value=0, maximum=100)
+        self.prog_label.config(text='0/0')
+        self.chip.config(text='还原中' if action == 'restore' else '修复中',
+                         bg=ACCENT, fg='#191c22')
+        self._chip_mode = None
+        self.file_label.config(text='正在扫描 {} …'.format(target), fg=ACCENT)
+        self._file_mode = 'busy'
+        self._log('=' * 62, 'gray')
+        self._log('开始{}：{}'.format('还原' if action == 'restore' else '贴图光照修复',
+                                      target), 'accent')
+        self._log('=' * 62, 'gray')
+        threading.Thread(target=self._tx_worker, args=(target, action),
+                         daemon=True).start()
+
+    def _tx_worker(self, target, action):
+        try:
+            progress = lambda done, total, name: self.q.put(
+                ('tx_prog', done, total, name))
+            log = lambda text, tag=None: self.q.put(('tx_msg', text, tag))
+            if action == 'restore':
+                stats = tx_restore(target, progress=progress,
+                                   cancel=self.cancel_event, log=log)
+            else:
+                stats = tx_fix(target, progress=progress,
+                               cancel=self.cancel_event, log=log)
+            if stats is None:
+                self.q.put(('tx_aborted', action))
+            else:
+                self.q.put(('tx_done', action, stats))
+        except Exception as e:
+            self.q.put(('tx_error', '{}: {}'.format(type(e).__name__, e)))
+
+    def _tx_reset_buttons(self):
+        self.running = False
+        self.btn_tx_run.config(text='▶ 开始修复', bg=ACCENT, fg='#191c22',
+                               activebackground='#ffcf00', activeforeground='#191c22',
+                               state='normal')
+        self.btn_tx_restore.config(state='normal')
+
+    def _tx_finish(self, action, stats, aborted=False):
+        self._tx_reset_buttons()
+        if aborted:
+            self.chip.config(text='已停止',
+                             bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+            self._chip_mode = 'warn'
+            self.file_label.config(text='已停止（已处理的文件保持现状）。',
+                                   fg=THEMES[self.theme]['STAT_WARN'])
+            self._file_mode = 'warn'
+            self._log('已停止：已处理的文件保持现状。', 'warn')
+            return
+        self.progress.configure(value=1, maximum=1)
+        self.prog_label.config(text='')
+        if action == 'restore':
+            failed = stats['failed']
+            if failed:
+                self.chip.config(text='部分失败',
+                                 bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+                self._chip_mode = 'err'
+                self.file_label.config(
+                    text='还原完成：{} 个已退回 · {} 个失败（详见日志）'.format(
+                        stats['restored'], failed),
+                    fg=THEMES[self.theme]['STAT_ERR'])
+                self._file_mode = 'err'
+                self._log('还原完成（有失败）：恢复 {} · 失败 {}'.format(
+                    stats['restored'], failed), 'warn')
+            elif stats['restored']:
+                self.chip.config(text='还原完成 ✔',
+                                 bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+                self._chip_mode = 'ok'
+                self.file_label.config(
+                    text='还原完成：{} 个 ini 已用最早备份退回'.format(stats['restored']),
+                    fg=THEMES[self.theme]['STAT_OK'])
+                self._file_mode = 'ok'
+                self._log('还原完成：{} 个 ini 已用最早备份退回'.format(
+                    stats['restored']), 'ok')
+            else:
+                self.chip.config(text='无备份',
+                                 bg=THEMES[self.theme]['STAT_WARN'], fg='#191c22')
+                self._chip_mode = 'warn'
+                self.file_label.config(text='没有找到 disabled_beifen_ 备份。',
+                                       fg=THEMES[self.theme]['STAT_WARN'])
+                self._file_mode = 'warn'
+                self._log('没有找到 disabled_beifen_ 备份。', 'warn')
+            self._log('-' * 62, 'gray')
+            return
+        summary = '扫描 {} 个 ini · 修复 {} 个文件 / {} 行 · 备份 {}'.format(
+            stats['scanned'], stats['fixed'], stats['lines'], stats['backups'])
+        if stats['errors']:
+            self.chip.config(text='部分失败',
+                             bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+            self._chip_mode = 'err'
+            self.file_label.config(text='{} · 失败 {}'.format(summary, stats['errors']),
+                                   fg=THEMES[self.theme]['STAT_ERR'])
+            self._file_mode = 'err'
+            self._log('贴图光照修复完成（有失败）：{} · 失败 {}'.format(
+                summary, stats['errors']), 'warn')
+        elif stats['fixed']:
+            self.chip.config(text='修复完成 ✔',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(text=summary, fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('贴图光照修复完成：{}'.format(summary), 'ok')
+        else:
+            self.chip.config(text='无需修复',
+                             bg=THEMES[self.theme]['STAT_OK'], fg='#101216')
+            self._chip_mode = 'ok'
+            self.file_label.config(text=summary + ' · 没有需要改的行',
+                                   fg=THEMES[self.theme]['STAT_OK'])
+            self._file_mode = 'ok'
+            self._log('贴图光照修复：没有需要改的行（{}）'.format(summary), 'gray')
+        self._log('-' * 62, 'gray')
+
+    def _tx_error(self, msg):
+        self._tx_reset_buttons()
+        self.chip.config(text='处理失败',
+                         bg=THEMES[self.theme]['STAT_ERR'], fg='white')
+        self._chip_mode = 'err'
+        self.file_label.config(text='贴图光照处理失败：{}'.format(msg),
+                               fg=THEMES[self.theme]['STAT_ERR'])
+        self._file_mode = 'err'
+        self._log('贴图光照处理失败：{}'.format(msg), 'err')
+        messagebox.showerror('贴图光照处理失败', msg, parent=self.root)
 
     def _iv_set_mode(self, mode, quiet=False):
         """切「索引与顶点修复」/「通用脸部修复」：通用脸部修复不用参照，那两行藏起来。
@@ -22035,53 +27036,132 @@ class App:
             pass
 
     def _switch_mode(self, mode):
-        """切换左侧标签：版本Hash修复（主工具）/ 索引与顶点修复。
-        只换工作区，日志窗口共用不换。每次点按钮都把它自己的日志页带出来：
-        版本工具 = 完整日志，索引工具 = 使用说明。"""
+        """切换左侧工具栏：主修复工具（版本Hash修复 / 索引与顶点修复）/
+        其他工具（Hash 冲突检查 / RabbitFX 修复）。除 Hash 冲突检查外都共用日志窗口；
+        它占用整块结果区，切到它时把日志区收起来，切走再按原样装回去。"""
         if mode == self._mode:
-            # 已经在这个工具里：按钮再点一下 = 回到它自己的日志页
-            self._goto_log_page('完整日志' if mode == 'hash' else '使用说明')
+            # 已经在这个工具里：按钮再点一下 = 回到它自己的默认页
+            self._goto_log_page(
+                {'iv': '使用说明', 'fc': '脸部冲突说明',
+                 'rf': 'RabbitFX 说明', 'hc': '检查结果',
+                 'tx': '贴图光照说明'}.get(mode, '完整日志'))
             return
         if self.running:
             messagebox.showinfo('提示', '正在处理中，请等这次跑完再切换工具。', parent=self.root)
             return
         self._mode = mode
+
+        # 先把所有工作区和按钮行全部收起来，再按当前工具重新装
+        for page in (self.page_hash, self.page_iv, self.page_hc, self.page_rf,
+                     self.page_fc, self.page_tx):
+            page.pack_forget()
+        for bar in (self._bar_hash, self._bar_iv, self._bar_hc, self._bar_rf,
+                    self._bar_fc, self._bar_tx):
+            bar.pack_forget()
+        for grp in (self._run_grp_hash, self._run_grp_iv, self._run_grp_rf,
+                    self._run_grp_fc, self._run_grp_hc, self._run_grp_tx,
+                    self._doc_grp_hash, self._doc_grp_iv, self._doc_grp_fc,
+                    self._doc_grp_rf, self._doc_grp_hc, self._doc_grp_tx):
+            grp.pack_forget()
+        for w in (self._lbar, self._tabbar, self._nb_host):
+            w.pack_forget()
+
+        page = {'iv': self.page_iv, 'rf': self.page_rf,
+                'fc': self.page_fc, 'hc': self.page_hc,
+                'tx': self.page_tx}.get(mode, self.page_hash)
+        page.pack(fill='x')
+        self._lbar.pack(fill='x', padx=18, pady=(10, 0))
+        self._tabbar.pack(fill='x', padx=12, pady=(6, 0))
+        self._nb_host.pack(fill='both', expand=True, padx=12, pady=(6, 8))
         if mode == 'iv':
-            self.page_hash.pack_forget()
-            self.page_iv.pack(fill='x', before=self._lbar)
-            self._bar_hash.pack_forget()
             self._bar_iv.pack(fill='x')
             # 换成本工具自己的日志页签：完整日志 + 使用说明（程序文档页藏起来）
-            self._run_grp_hash.pack_forget()
             self._run_grp_iv.pack(side='left')
-            self._doc_grp_hash.pack_forget()
             self._doc_grp_iv.pack(side='right')
             self._iv_init_once()
             self._log('已切到「索引与顶点修复」：骨骼索引（VGX）+ 顶点格式（texcoord）。', 'accent')
+        elif mode == 'rf':
+            self._bar_rf.pack(fill='x')
+            self._run_grp_rf.pack(side='left')
+            self._doc_grp_rf.pack(side='right')
+            self._log('已切到「RabbitFX 修复」：把旧发光代码改成 RabbitFX 6.0 之后的新写法。',
+                      'accent')
+        elif mode == 'fc':
+            self._bar_fc.pack(fill='x')
+            self._run_grp_fc.pack(side='left')
+            self._doc_grp_fc.pack(side='right')
+            self._log('已切到「脸部冲突修复」：把冲突的 position 节迁到角色专属 blend 节。',
+                      'accent')
+        elif mode == 'hc':
+            self._bar_hc.pack(fill='x')
+            self._run_grp_hc.pack(side='left')
+            self._doc_grp_hc.pack(side='right')
+            self._log('已切到「Hash 冲突检查」：找出不同 mod 之间重复的 hash（只读）。',
+                      'accent')
+        elif mode == 'tx':
+            self._bar_tx.pack(fill='x')
+            self._run_grp_tx.pack(side='left')
+            self._doc_grp_tx.pack(side='right')
+            self._log('已切到「贴图光照修复」：把旧槽位贴图改成 SlotFix 新格式。',
+                      'accent')
         else:
-            self.page_iv.pack_forget()
-            self.page_hash.pack(fill='x', before=self._lbar)
-            self._bar_iv.pack_forget()
             self._bar_hash.pack(fill='x')
-            self._run_grp_iv.pack_forget()
             self._run_grp_hash.pack(side='left')
-            self._doc_grp_iv.pack_forget()
             self._doc_grp_hash.pack(side='right')
             self._log('已切到「版本Hash修复」：批量更新旧版 ini 的 hash 与缓冲区。', 'accent')
         self._rail_sync()
-        # 点哪个工具就把它自己的日志页带出来：版本工具 = 完整日志，索引工具 = 使用说明
-        self._goto_log_page('完整日志' if mode == 'hash' else '使用说明')
+        # 点哪个工具就把它自己的默认页带出来
+        self._goto_log_page(
+            {'iv': '使用说明', 'fc': '脸部冲突说明', 'rf': 'RabbitFX 说明',
+             'hc': '检查结果', 'tx': '贴图光照说明'}.get(mode, '完整日志'))
+        self._apply_log_max()
 
     def _rail_sync(self):
-        """左侧标签高亮：选中态 夜=霓虹黄黑字 / 昼=蓝底白字"""
+        """左侧工具栏高亮：选中态 夜=霓虹黄黑字 / 昼=蓝底白字，左侧竖条同步变色"""
         try:
             p = THEMES.get(getattr(self, 'theme', None) or 'dark', THEMES['dark'])
             on_bg, on_fg = ((ACCENT, '#191c22') if p is THEMES['dark']
                             else ('#1976d2', '#ffffff'))
-            for b, mode in getattr(self, '_rail_btns', []):
+            for b, mode, ind in getattr(self, '_rail_btns', []):
                 on = (mode == self._mode)
                 b.configure(bg=on_bg if on else p['BTN'], fg=on_fg if on else p['TEXT'],
                             activebackground=p['BTN_H'])
+                ind.configure(bg=on_bg if on else p['LINE'])
+        except Exception:
+            pass
+
+    def _rail_hover(self, mode, btn, on):
+        """鼠标悬停：未选中的按钮轻微提亮（选中项保持高亮）"""
+        if getattr(self, '_mode', None) == mode:
+            return
+        try:
+            p = THEMES.get(getattr(self, 'theme', None) or 'dark', THEMES['dark'])
+            btn.configure(bg=p['BTN_H'] if on else p['BTN'])
+        except Exception:
+            pass
+
+    def _log_page_widget(self):
+        """当前工具上方那块卡片（放大日志时要收起来的那块）"""
+        return {'iv': self.page_iv, 'rf': self.page_rf,
+                'fc': self.page_fc, 'hc': self.page_hc,
+                'tx': self.page_tx}.get(
+                    getattr(self, '_mode', 'hash'), self.page_hash)
+
+    def toggle_log_max(self):
+        self._log_max = not getattr(self, '_log_max', False)
+        self._apply_log_max()
+
+    def _apply_log_max(self):
+        """放大模式：收起上方工具卡片，把日志窗口拉满；还原时把卡片装回去"""
+        page = self._log_page_widget()
+        try:
+            if getattr(self, '_log_max', False):
+                page.pack_forget()
+                self.btn_log_max.config(text='⛶ 还原日志')
+            else:
+                if not page.winfo_manager():
+                    page.pack(fill='x', before=self._lbar)
+                self.btn_log_max.config(text='⛶ 放大日志')
         except Exception:
             pass
 
@@ -22092,6 +27172,8 @@ class App:
 
     def _iv_set_path(self, path):
         """目标路径栏只放一个：新选的顶掉旧的（索引修复一次只修一个 mod）"""
+        if not self._check_single_mod_limit(path, '索引与顶点修复'):
+            return
         self.iv_entry.delete(0, 'end')
         self.iv_entry.insert(0, clean_gui_path(path) or path)
         self._log('修复目标: {}'.format(self.iv_entry.get()), 'accent')
@@ -22193,14 +27275,13 @@ class App:
             return
         sel = self.iv_char.get()
         if sel == AUTO_GROUP_LABEL:
-            # 自动：拿当前路径里的 ini hash 认组，命中几组就同时用几组（不用换组重跑）；
+            # 自动：按当前路径的 ini hash 认出唯一一组参照并锁定，只报这组；
             # 路径空/认不出就先不动，真正开修前还会再识别一次（见 _iv_start）
             target = self.iv_entry.get().strip().strip('"')
-            picked = []
+            best = None
             refused = []
             if target:
-                _best, counts = auto_group_for(Path(target))
-                picked = sorted(k for k, v in counts.items() if v > 0)
+                best, counts = auto_group_for(Path(target))
                 refused = auto_refused_groups(counts)
             if refused:
                 set_active_dumps_many([])
@@ -22208,16 +27289,18 @@ class App:
                     '、'.join(refused))
                 self.iv_char_hint.config(text=hint)
                 return
-            set_active_dumps_many(picked) if picked else set_active_dumps(None)
-            groups = character_groups()
-            if not ALL_DUMPS:
-                hint = 'dump 里还没有数据：顶点格式修不了，骨骼索引只能靠表'
-            elif picked:
-                hint = '自动识别为【{}】· 共 {} 个网格（命中的组一起修，不用换组）'.format(
-                    '、'.join(picked), sum(len(groups.get(name, [])) for name in picked))
+            if best:
+                set_active_dumps(best)
+                groups = character_groups()
+                hint = '自动选择参照组：【{}】· 共 {} 个网格'.format(
+                    best, len(groups.get(best, [])))
             else:
-                hint = ('自动：选好 mod 路径后按 ini 里的 hash 认参照'
-                        '（hash 还是旧的就认不出，先跑版本Hash修复）')
+                set_active_dumps(None)
+                if not ALL_DUMPS:
+                    hint = 'dump 里还没有数据：顶点格式修不了，骨骼索引只能靠表'
+                else:
+                    hint = ('自动：选好 mod 路径后按 ini 里的 hash 认参照'
+                            '（hash 还是旧的就认不出，先跑版本Hash修复）')
             self.iv_char_hint.config(text=hint)
             return
         char = sel if sel in character_groups() else None
@@ -22266,7 +27349,7 @@ class App:
                '   · 一次只处理一个 mod 的文件夹，别把整个 Mods 目录拖进来\n'
                '   · 同一个 buf 不要修两次（有备份 / 标记的会自动跳过）\n'
                '   · 参照文件夹要选对：按 dump 里的文件夹分组，不按角色合并；\n'
-               '     修过的那组别再连一起修，mod 里的 hash 命中本次这组才放行\n'
+               '     自动只锁定最匹配的一组；手动选时 mod 里的 hash 命中这组才放行\n'
                '   · 每个文件改前都会自动备份，改错了点「↩ 还原」退回\n\n'
                '确定现在开始修吗？').format(name=name, ref=describe_active_dumps() or '（没有 dump）')
         return bool(self._dialog_choice('开修前先看一眼', msg,
@@ -22294,6 +27377,8 @@ class App:
                                             len(tokens), '\n'.join('· ' + t for t in tokens[:6])),
                                 parent=self.root)
             return
+        if not self._check_single_mod_limit(tokens[0], '索引与顶点修复'):
+            return
         if (self.iv_mode != 'universal' and ALL_DUMPS
                 and self.iv_char.get() not in character_groups()
                 and self.iv_char.get() != AUTO_GROUP_LABEL):
@@ -22306,8 +27391,7 @@ class App:
         # 认出来就锁定那一组（提醒框里显示的参照也是它）
         if (self.iv_mode != 'universal' and ALL_DUMPS
                 and self.iv_char.get() == AUTO_GROUP_LABEL):
-            _best, counts = auto_group_for(Path(paths[0]))
-            picked = sorted(k for k, v in counts.items() if v > 0)
+            best, counts = auto_group_for(Path(paths[0]))
             refused = auto_refused_groups(counts)
             if refused:
                 set_active_dumps_many([])
@@ -22317,10 +27401,11 @@ class App:
                 self._log(message.replace('\n\n', ' '), 'warn')
                 messagebox.showinfo('提示', message, parent=self.root)
                 return
-            if picked:
-                set_active_dumps_many(picked)      # 命中几组就用几组，一次修完
-                self._log('自动识别参照：【{}】（一起修，不用换组重跑）'
-                          .format('、'.join(picked)), 'accent')
+            if best:
+                set_active_dumps(best)
+                groups = character_groups()
+                self._log('自动选择参照组：【{}】（共 {} 个网格）'.format(
+                    best, len(groups.get(best, []))), 'accent')
             else:
                 set_active_dumps(None)
                 self._log('自动识别不出参照组 —— ini 里的 hash 可能还是旧的，'
@@ -22585,6 +27670,126 @@ class App:
         """在默认浏览器中打开网址（放线程防卡界面）"""
         threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
 
+    def _show_more_tools(self):
+        """「更多工具」窗口：列出 MORE_TOOLS 里的工具，由用户决定是否打开网页。
+        工具项在文件顶部 MORE_TOOLS 里加；这里只负责显示，不写任何文件。"""
+        p = THEMES.get(getattr(self, 'theme', None) or 'dark', THEMES['dark'])
+        win = tk.Toplevel(self.root)
+        win.title('更多工具')
+        win.configure(bg=p['CARD'])
+        win.transient(self.root)
+        win.resizable(False, False)
+
+        def close():
+            try:
+                win.grab_release()
+            except Exception:
+                pass
+            win.destroy()
+
+        tk.Label(win, text='更多工具', bg=p['CARD'], fg=p['TEXT'],
+                 font=(FONT, 11, 'bold'), anchor='w').pack(
+            fill='x', padx=16, pady=(14, 2))
+        tk.Label(win, text='需要哪个就去网页看；不跳转也可以直接关掉这个窗口。',
+                 bg=p['CARD'], fg=p['DIM'], font=(FONT, 8), anchor='w',
+                 justify='left', wraplength=520).pack(fill='x', padx=16, pady=(0, 8))
+        host = tk.Frame(win, bg=p['CARD'])
+        host.pack(fill='both', expand=True, padx=16)
+        if MORE_TOOLS:
+            for i, item in enumerate(MORE_TOOLS, 1):
+                row = tk.Frame(host, bg=p['CARD'])
+                row.pack(fill='x')
+                tk.Label(row, text='{}. {}'.format(i, item.get('name') or '未命名工具'),
+                         bg=p['CARD'], fg=p['TEXT'], font=(FONT, 9, 'bold'),
+                         anchor='w', justify='left').pack(side='left')
+                url = item.get('url')
+                if url:
+                    tk.Button(row, text='前往', relief='flat', cursor='hand2',
+                              font=(FONT, 8), padx=8, pady=2, highlightthickness=0,
+                              bg=p['BTN'], fg=p['TEXT'],
+                              activebackground=p['BTN_H'], activeforeground=p['TEXT'],
+                              command=lambda u=url: self._open_url(u)).pack(side='right')
+                desc = item.get('desc') or ''
+                if desc:
+                    tk.Label(host, text=desc, bg=p['CARD'], fg=p['DIM'],
+                             font=(FONT, 8), anchor='w', justify='left',
+                             wraplength=500).pack(fill='x', pady=(0, 6))
+        else:
+            tk.Label(host, text='工具列表待添加。', bg=p['CARD'], fg=p['DIM'],
+                     font=(FONT, 9), anchor='w').pack(fill='x', pady=(2, 6))
+        bar = tk.Frame(win, bg=p['CARD'])
+        bar.pack(fill='x', padx=16, pady=(8, 14))
+        for label, accent, cmd in (('打开网页', True, None),
+                                   ('关闭', False, close)):
+            b = tk.Button(bar, text=label, relief='flat', cursor='hand2',
+                          font=(FONT, 9, 'bold') if accent else (FONT, 9),
+                          padx=14, pady=6, highlightthickness=0,
+                          bg=ACCENT if accent else p['BTN'],
+                          fg='#191c22' if accent else p['TEXT'],
+                          activebackground='#ffcf00' if accent else p['BTN_H'],
+                          activeforeground='#191c22' if accent else p['TEXT'])
+            if accent:
+                b.configure(command=lambda: (self._open_url(URL_MORE_TOOLS), close()))
+            else:
+                b.configure(command=cmd)
+            b.pack(side='right', padx=(8, 0))
+        win.protocol('WM_DELETE_WINDOW', close)
+        win.bind('<Escape>', lambda e: close())
+        try:
+            win.update_idletasks()
+            x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
+            y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_height()) // 3
+            win.geometry('+{}+{}'.format(max(x, 0), max(y, 0)))
+        except Exception:
+            pass
+        win.grab_set()
+        win.focus_set()
+
+    def _bind_wrap(self, host, labels, margin=64):
+        """窗口宽度变化时重算灰色说明的换行宽度，避免缩放后文字被裁掉。
+        labels 里可以写 (控件, 该控件单独的外边距)，其余用 margin。"""
+        def _wrap(event=None):
+            try:
+                for item in labels:
+                    if isinstance(item, tuple):
+                        lb, m = item
+                    else:
+                        lb, m = item, margin
+                    lb.configure(wraplength=max(host.winfo_width() - m, 160))
+            except Exception:
+                pass
+        host.bind('<Configure>', _wrap)
+        _wrap()
+
+    def _check_single_mod_limit(self, path, tool_name):
+        """一次只允许一个 mod：目录里 ini 达到上限时默认拒绝，可强制继续"""
+        n = count_mod_ini_files(path)
+        if n < MAX_SINGLE_MOD_INI:
+            return True
+        try:
+            key = os.path.normcase(os.path.realpath(path))
+        except Exception:
+            key = os.path.normcase(os.path.abspath(path))
+        if key in getattr(self, '_mod_limit_forced', set()):
+            return True
+        msg = ('这个文件夹里有 {} 个 .ini，达到 {} 个上限，看起来不是一个 mod'
+               '（可能是整个 Mods 目录）。\n\n'
+               '{}一次只按一个 mod 处理，多个 mod 混在一起时：\n'
+               '· 参照、备份、哈希可能串到别的 mod\n'
+               '· 修错后要逐个用备份还原\n\n'
+               '仍然强制处理吗？建议先整个文件夹备份。'.format(
+                   n, MAX_SINGLE_MOD_INI, tool_name))
+        self._log('{}：{}'.format(tool_name, msg.replace('\n\n', ' ')), 'warn')
+        ok = self._dialog_choice(
+            '超过单个 mod 的 ini 数量', msg,
+            [('不处理（推荐）', False), ('仍然强制处理', True)], False)
+        if not ok:
+            return False
+        self._mod_limit_forced.add(key)
+        self._log('{}：用户选择强制处理多 mod 文件夹（有风险）：{}'.format(
+            tool_name, path), 'warn')
+        return True
+
     def _entry(self, parent):
         return tk.Entry(parent, bg=CARD2, fg=TEXT, insertbackground=TEXT, relief='flat',
                         highlightthickness=1, highlightbackground=LINE,
@@ -22769,6 +27974,31 @@ class App:
             return
         self._log('收到拖入: {}'.format(
             '、'.join(os.path.basename(p.rstrip(chr(47) + chr(92))) or p for p in paths)), 'accent')
+        if self._mode in ('hc', 'rf', 'fc', 'tx'):
+            # 这几个工具一次只处理一个目录（拖 ini 就用它所在的文件夹）
+            target = None
+            for p in paths:
+                if os.path.isdir(p):
+                    target = p
+                    break
+                if target is None:
+                    target = os.path.dirname(p)
+            if target:
+                if self._mode == 'hc':
+                    self._hc_set_path(target)
+                    name = 'Hash 冲突检查'
+                elif self._mode == 'rf':
+                    self._rf_set_path(target)
+                    name = 'RabbitFX 修复'
+                elif self._mode == 'fc':
+                    self._fc_set_path(target)
+                    name = '脸部冲突修复'
+                else:
+                    self._tx_set_path(target)
+                    name = '贴图光照修复'
+                if len(paths) > 1:
+                    self._log('{}一次只处理一个目录，已取：{}'.format(name, target), 'warn')
+            return
         if self._mode == 'iv':
             # 索引与顶点修复：dump 文件夹拖进来当参照读；剩下的只收一个（一次只修一个 mod）
             targets = []
@@ -23079,6 +28309,71 @@ class App:
                     self._file_mode = 'busy'
             elif ev[0] == "iv_done":
                 self._iv_finish(ev[1])
+            elif ev[0] == "hc_msg":
+                _, tag, txt = ev
+                self._log(txt, tag)
+            elif ev[0] == "hc_prog":
+                _, done, total, name = ev
+                self.progress.configure(maximum=max(total or 1, 1), value=done)
+                self.prog_label.config(text='{}/{}'.format(done, total or 1))
+                if name:
+                    shown = name if len(name) <= 40 else name[:20] + '…' + name[-19:]
+                    self.file_label.config(text='正在扫描 {}'.format(shown), fg=ACCENT)
+                    self._file_mode = 'busy'
+            elif ev[0] == "hc_done":
+                self._hc_finish(ev[1])
+            elif ev[0] == "hc_aborted":
+                self._hc_finish(None, aborted=True)
+            elif ev[0] == "hc_error":
+                self._hc_error(ev[1])
+            elif ev[0] == "rf_msg":
+                self._log(ev[1], ev[2])
+            elif ev[0] == "rf_prog":
+                _, done, total, name = ev
+                self.progress.configure(maximum=max(total or 1, 1), value=done)
+                self.prog_label.config(text='{}/{}'.format(done, total or 1))
+                if name:
+                    shown = name if len(name) <= 40 else name[:20] + '…' + name[-19:]
+                    self.file_label.config(text='处理 {}'.format(shown), fg=ACCENT)
+                    self._file_mode = 'busy'
+            elif ev[0] == "rf_done":
+                self._rf_finish(ev[1], ev[2])
+            elif ev[0] == "rf_aborted":
+                self._rf_finish(ev[1], None, aborted=True)
+            elif ev[0] == "rf_error":
+                self._rf_error(ev[1])
+            elif ev[0] == "fc_msg":
+                self._log(ev[1], ev[2])
+            elif ev[0] == "fc_prog":
+                _, done, total, name = ev
+                self.progress.configure(maximum=max(total or 1, 1), value=done)
+                self.prog_label.config(text='{}/{}'.format(done, total or 1))
+                if name:
+                    shown = name if len(name) <= 40 else name[:20] + '…' + name[-19:]
+                    self.file_label.config(text='处理 {}'.format(shown), fg=ACCENT)
+                    self._file_mode = 'busy'
+            elif ev[0] == "fc_done":
+                self._fc_finish(ev[1], ev[2], ev[3])
+            elif ev[0] == "fc_aborted":
+                self._fc_finish(ev[1], None, aborted=True)
+            elif ev[0] == "fc_error":
+                self._fc_error(ev[1])
+            elif ev[0] == "tx_msg":
+                self._log(ev[1], ev[2])
+            elif ev[0] == "tx_prog":
+                _, done, total, name = ev
+                self.progress.configure(maximum=max(total or 1, 1), value=done)
+                self.prog_label.config(text='{}/{}'.format(done, total or 1))
+                if name:
+                    shown = name if len(name) <= 40 else name[:20] + '…' + name[-19:]
+                    self.file_label.config(text='处理 {}'.format(shown), fg=ACCENT)
+                    self._file_mode = 'busy'
+            elif ev[0] == "tx_done":
+                self._tx_finish(ev[1], ev[2])
+            elif ev[0] == "tx_aborted":
+                self._tx_finish(ev[1], None, aborted=True)
+            elif ev[0] == "tx_error":
+                self._tx_error(ev[1])
             elif ev[0] == "restore_done":
                 self._finish_hash_restore(ev[1], ev[2], ev[3])
             elif ev[0] == "done":
@@ -23218,12 +28513,12 @@ class App:
             self._file_mode = 'ok'
         self._log(msg, 'accent')
         # 收尾提示：hash 是最新的不等于模型没问题，格式 / 骨索引要另跑「索引与顶点修复」
-        self._log('脸破碎和身体拉伸形变等问题请使用索引与顶点修复', 'warn')
+        self._log('脸破碎和身体拉伸形变（艾莲、琉音、简、主角、蕾米埃尔等）问题请使用索引与顶点修复', 'warn')
         # 同一条提示也放进「已更新」日志：只看那一页的人同样能看到。
         # 只在真有更新时放 —— 否则 _pend_ok 非空会触发跳转到「已更新」页，
         # 没更新的人被带到空页上
         if changed:
-            self._pend_ok.append(('脸破碎和身体拉伸形变等问题请使用索引与顶点修复', 'warn'))
+            self._pend_ok.append(('脸破碎和身体拉伸形变（艾莲、琉音、简、主角、蕾米埃尔等）问题请使用索引与顶点修复', 'warn'))
         # 结束页签跳转：有实际修复内容 → 已更新日志；无 → 完整日志
         try:
             if changed:
@@ -23372,7 +28667,14 @@ class App:
         st = 'normal' if en else 'disabled'
         for b in (self.btn_def_pick, self.btn_def_clear, self.btn_man_pick,
                   self.btn_man_clear, self.iv_pick, self.iv_clear,
-                  self.iv_dump_pick, self.iv_dump_reload, self.btn_hash_restore):
+                  self.iv_dump_pick, self.iv_dump_reload, self.btn_hash_restore,
+                  self.hc_pick, self.hc_clear,
+                  self.rf_pick, self.rf_clear,
+                  self.btn_rf_run, self.btn_rf_restore,
+                  self.fc_pick, self.fc_clear, self.fc_add_btn, self.fc_vb_del,
+                  self.fc_vb_clear, self.btn_fc_run, self.btn_fc_restore,
+                  self.tx_pick, self.tx_clear,
+                  self.btn_tx_run, self.btn_tx_restore):
             b.config(state=st)
         for b, _mode in getattr(self, 'iv_mode_btns', []):
             b.config(state=st)
