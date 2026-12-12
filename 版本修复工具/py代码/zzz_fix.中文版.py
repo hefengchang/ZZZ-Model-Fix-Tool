@@ -25,7 +25,7 @@ import webbrowser
 import zipfile
 
 # 程序版本号：唯一维护处，更新版本只改这一行
-APP_VERSION = 'v3.4A'
+APP_VERSION = 'v3.4B'
 
 # ================= 自动更新配置 =================
 # 发布新版本的仓库："用户名/仓库名"（Gitee 优先，GitHub 兜底）。
@@ -54,6 +54,11 @@ from tkinter import ttk, filedialog, messagebox
 # ================= 同目录存在 txt 时程序优先读文件，打包后无 txt 用此内嵌版）
 CHANGELOG_TEXT = '''==============================
 ZZZ Fix 工具 - 全部更新历史
+
+版本3.4B
+--------
+1.更新：哲、铃、洛克茜、知更鸟、艾尔妲部分 Hash 值支持对应的修复。
+2.优化：索引与顶点修复工具-简2.5修复逻辑，以前修复出错的可还原后重新修复。
 
 版本3.4A
 --------
@@ -197,6 +202,59 @@ ZZZ Fix 工具 - 全部更新历史
 
 # ================= 内嵌 Hash 变动日志（与 Hash变动日志.txt 同步维护；打包后无 txt 用此内嵌版）
 HASHLOG_TEXT = r'''
+===============================================================================
+  3.3 -> 3.4
+===============================================================================
+【哲-泳装WiseSwimwear】
+IB: 1fdaf388（脸）
+  Diffuse: 5d75fddc -> ab41d4e5
+  Diffuse: 588d7d2d -> 78f619bc
+
+【哲-皮肤WiseSkin】
+IB: 1fdaf388（脸）
+  Diffuse: 5d75fddc -> ab41d4e5
+  Diffuse: 588d7d2d -> 78f619bc
+
+【哲Wise】
+IB: 1fdaf388（脸）
+  Diffuse: 5d75fddc -> ab41d4e5
+  Diffuse: 588d7d2d -> 78f619bc
+
+【哲校服WiseSchoolUniform】
+IB: 22fe3236（身体）
+  LightMap: bd86c7c4 -> fb1e45c8
+  LightMap: 8d09dc95 -> bd5bb052
+IB: 8a1ec07e（颈部）
+  LightMap: bd86c7c4 -> fb1e45c8
+  LightMap: 8d09dc95 -> bd5bb052
+IB: 1fdaf388（脸部）
+  Diffuse: 5d75fddc -> ab41d4e5
+  Diffuse: 588d7d2d -> 78f619bc
+
+【洛克茜Roxy】
+IB: 224a50cf（眉毛）
+  position_vb: 54106b0e -> d97731a3
+
+【知更鸟Robin】
+IB: a9d76190（眉毛）
+  position_vb: 2bb8e773 -> 982a8f6c
+
+【艾尔妲Eldreda】
+IB: e12e13f8（头发）
+  blend_vb: cbccb5ba -> 5efba8f8
+
+【艾尔妲皮肤EldredaSkin】
+IB: e12e13f8（头发）
+  blend_vb: cbccb5ba -> 5efba8f8
+IB: 8e773566（身体）
+  position_vb: 8a3f231d -> 673b7204
+  texcoord_vb: 6621b13a -> c1aadc2a
+
+【铃校服BelleSchoolUniform】
+IB: feb1c4cd（身体）
+  LightMap: 42310c0e -> 155a9b11
+  LightMap: e1f357ec -> d2538f0d
+
 ===============================================================================
   3.2 -> 3.3
 ===============================================================================
@@ -4338,13 +4396,15 @@ hash_commands = {
         (log,                           ('3.3: BelleSchoolUniform BodyA Diffuse 1024p Hash',)),
         (multiply_section_if_missing,   (('a292d07d','fd906f9b','f8ac5047'), 'BelleSchoolUniform.BodyA.Diffuse.2048')),
     ],
-    '42310c0e': [
-        (log,                           ('3.0: BelleSchoolUniform BodyA LightMap 2048p Hash',)),
-        (multiply_section_if_missing,   ('e1f357ec', 'BelleSchoolUniform.BodyA.LightMap.1024')),
+    '42310c0e': [(log, ('3.0 -> 3.4: BelleSchoolUniform BodyA LightMap 2048p Hash',)), (update_hash, ('155a9b11',))],
+    '155a9b11': [
+        (log,                           ('3.4: BelleSchoolUniform BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   (('e1f357ec','d2538f0d'), 'BelleSchoolUniform.BodyA.LightMap.1024')),
     ],
-    'e1f357ec': [
-        (log,                           ('3.0: BelleSchoolUniform BodyA LightMap 1024p Hash',)),
-        (multiply_section_if_missing,   ('42310c0e', 'BelleSchoolUniform.BodyA.LightMap.2048')),
+    'e1f357ec': [(log, ('3.0 -> 3.4: BelleSchoolUniform BodyA LightMap 1024p Hash',)), (update_hash, ('d2538f0d',))],
+    'd2538f0d': [
+        (log,                           ('3.4: BelleSchoolUniform BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   (('42310c0e','155a9b11'), 'BelleSchoolUniform.BodyA.LightMap.2048')),
     ],
     '5724e531': [
         (log,                           ('3.0: BelleSchoolUniform BodyA MaterialMap 2048p Hash',)),
@@ -5689,6 +5749,7 @@ hash_commands = {
     '4b55e749': [(log, ('3.4: Eldreda HeadCorner头角 IB Hash',)), (add_ib_check_if_missing,)],
     '33524c32': [(log, ('3.4: Eldreda weapon武器 IB Hash',)), (add_ib_check_if_missing,)],
     #VB
+    'cbccb5ba': [(log, ('3.4: Eldreda Hair-头发 blend_vb Hash',)), (update_hash, ('5efba8f8',))],
     #Texture纹理
     # Face
     'f5dcc4ce': [
@@ -5812,6 +5873,8 @@ hash_commands = {
     'f6e001b9': [(log, ('3.4: EldredaSkin Hairpin发夹 IB Hash',)), (add_ib_check_if_missing,)],
     '80064a26': [(log, ('3.4: EldredaSkin PantsAndShoes裤子和鞋 IB Hash',)), (add_ib_check_if_missing,)],
     #VB
+    '8a3f231d': [(log, ('3.4: EldredaSkin Body-身体 position_vb Hash',)), (update_hash, ('673b7204',))],
+    '6621b13a': [(log, ('3.4: EldredaSkin Body-身体 texcoord_vb Hash',)), (update_hash, ('c1aadc2a',))],
     #Texture纹理
     # Body
     'eb0bd321': [
@@ -10382,6 +10445,40 @@ hash_commands = {
     ],
 
 
+    # MARK: SeverianSkin赛维里安皮肤
+    #IB
+    'df046f85': [(log, ('3.4: SeverianSkin Body IB Hash',)), (add_ib_check_if_missing,)],
+    '997c6a29': [(log, ('3.4: SeverianSkin LeftArm IB Hash',)), (add_ib_check_if_missing,)],
+    #VB
+    #Texture纹理
+    # Body
+    '6538a1be': [
+        (log,                           ('3.4: SeverianSkin BodyA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   ('5d2d3cd3', 'SeverianSkin.BodyA.Diffuse.1024')),
+    ],
+    '5d2d3cd3': [
+        (log,                           ('3.4: SeverianSkin BodyA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   ('6538a1be', 'SeverianSkin.BodyA.Diffuse.2048')),
+    ],
+    '4cfebe90': [
+        (log,                           ('3.4: SeverianSkin BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('78252654', 'SeverianSkin.BodyA.LightMap.1024')),
+    ],
+    '78252654': [
+        (log,                           ('3.4: SeverianSkin BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('4cfebe90', 'SeverianSkin.BodyA.LightMap.2048')),
+    ],
+    '4d3f3046': [
+        (log,                           ('3.4: SeverianSkin BodyA MaterialMap 2048p Hash',)),
+        (multiply_section_if_missing,   ('0d87822e', 'SeverianSkin.BodyA.MaterialMap.1024')),
+    ],
+    '0d87822e': [
+        (log,                           ('3.4: SeverianSkin BodyA MaterialMap 1024p Hash',)),
+        (multiply_section_if_missing,   ('4d3f3046', 'SeverianSkin.BodyA.MaterialMap.2048')),
+    ],
+    
+
+
     # MARK: Sigrid希格莉德
     '38daef11': [(log, ('3.11: Sigrid Body IB Hash',)), (add_ib_check_if_missing,)],
     '48625d6d': [(log, ('3.1: Sigrid Face IB Hash',)), (add_ib_check_if_missing,)],
@@ -11416,14 +11513,16 @@ hash_commands = {
 
     #Texture纹理
     # Face脸部
-    '5d75fddc': [
-        (log,                           ('2.0: Wiseswimwear FaceA Diffuse 2048p Hash',)),
-        (multiply_section_if_missing,   (('6c4ae8ce', '588d7d2d'), 'Wiseswimwear.FaceA.Diffuse.1024')),
+    '5d75fddc': [(log, ('2.0 -> 3.4: Wiseswimwear FaceA Diffuse 2048p Hash',)), (update_hash, ('ab41d4e5',))],
+    'ab41d4e5': [
+        (log,                           ('3.4: Wiseswimwear FaceA Diffuse 2048p Hash',)),
+        (multiply_section_if_missing,   (('6c4ae8ce','588d7d2d','78f619bc'), 'Wiseswimwear.FaceA.Diffuse.1024')),
     ],
     '6c4ae8ce': [(log, ('1.0 -> 1.1: Wise FaceA Diffuse 1024p Hash',)), (update_hash, ('588d7d2d',))],
-    '588d7d2d': [
-        (log,                           ('2.0: Wiseswimwear FaceA Diffuse 1024p Hash',)),
-        (multiply_section_if_missing,   ('5d75fddc', 'Wiseswimwear.FaceA.Diffuse.2048')),
+    '588d7d2d': [(log, ('2.0 -> 3.4: Wiseswimwear FaceA Diffuse 1024p Hash',)), (update_hash, ('78f619bc',))],
+    '78f619bc': [
+        (log,                           ('3.4: Wiseswimwear FaceA Diffuse 1024p Hash',)),
+        (multiply_section_if_missing,   (('5d75fddc','ab41d4e5'), 'Wiseswimwear.FaceA.Diffuse.2048')),
     ],
 
     # Hair头发
@@ -11509,13 +11608,15 @@ hash_commands = {
         (log,                           ('3.0: WiseSchoolUniform BodyA Diffuse 1024p Hash',)),
         (multiply_section_if_missing,   ('b9dcce2e', 'WiseSchoolUniform.BodyA.Diffuse.2048')),
     ],
-    'bd86c7c4': [
-        (log,                           ('3.0: WiseSchoolUniform BodyA LightMap 2048p Hash',)),
-        (multiply_section_if_missing,   ('8d09dc95', 'WiseSchoolUniform.BodyA.LightMap.1024')),
+    'bd86c7c4': [(log, ('3.0 -> 3.4: WiseSchoolUniform BodyA LightMap 2048p Hash',)), (update_hash, ('fb1e45c8',))],
+    'fb1e45c8': [
+        (log,                           ('3.4: WiseSchoolUniform BodyA LightMap 2048p Hash',)),
+        (multiply_section_if_missing,   (('8d09dc95','bd5bb052'), 'WiseSchoolUniform.BodyA.LightMap.1024')),
     ],
-    '8d09dc95': [
-        (log,                           ('3.0: WiseSchoolUniform BodyA LightMap 1024p Hash',)),
-        (multiply_section_if_missing,   ('bd86c7c4', 'WiseSchoolUniform.BodyA.LightMap.2048')),
+    '8d09dc95': [(log, ('3.0 -> 3.4: WiseSchoolUniform BodyA LightMap 1024p Hash',)), (update_hash, ('bd5bb052',))],
+    'bd5bb052': [
+        (log,                           ('3.4: WiseSchoolUniform BodyA LightMap 1024p Hash',)),
+        (multiply_section_if_missing,   (('bd86c7c4','fb1e45c8'), 'WiseSchoolUniform.BodyA.LightMap.2048')),
     ],
     '4d7473b1': [
         (log,                           ('3.0: WiseSchoolUniform BodyA MaterialMap 2048p Hash',)),
@@ -20706,6 +20807,8 @@ def restore(target: Path):
         print(c('已还原: "{}"'.format(ini_path), Style.GREEN))
 
     for path in split_files:
+        if not path.exists():
+            continue
         try:
             path.unlink()
             print(c('已删掉拆分文件: "{}"'.format(path), Style.GREEN))
@@ -21403,6 +21506,7 @@ def merged_draw_apply(planned, total=None, done0=0):
 
 class Jane25Fix:
     MARKER = 'Jane25_Split_Applied'
+    MERGE_MARKER = 'Jane25_Merge_Applied'
 
     POS_HASHES = ('33a09cfe',)
     TEX_HASHES = ('fa617c9a',)
@@ -21677,14 +21781,16 @@ class Jane25Fix:
                 zs = [P[v][2] for v in vs]
                 cx = sum(xs) / len(xs)
                 cz = sum(zs) / len(zs)
-                if abs(cx) < 0.30 and 1.00 < cz < 1.85:
+                # 真领子只在中心（|x|<0.10）且高于肩线（z>1.40）；
+                # 0.10-0.25 那一圈是袖子，不能当领子删。
+                if abs(cx) < 0.10 and cz > 1.40:
                     collar.append((abs(cx), cx, cz, min(zs), max(zs)))
             if not collar:
                 continue
             x_max = max(c[0] for c in collar)
             z_min = min(c[3] for c in collar)
             z_max = max(c[4] for c in collar)
-            return (max(0.25, x_max + 0.05),
+            return (max(0.10, x_max + 0.05),
                     max(0.80, z_min - 0.05),
                     min(1.95, z_max + 0.05))
         return None
@@ -21855,12 +21961,13 @@ class Jane25Fix:
 
     def _filter_collar_hands(self, hands, positions):
         """从 Arms 的手三角里去掉中心/颈部的原版领子块。
-        collar_region 由 Arms dump 推出来：中心 = 领子，两侧 = 手。"""
+        collar_region 由 Arms dump 推出来：中心 = 领子，两侧 = 手。
+        返回 (保留的索引, 删掉的三角数, 每个手三角是否保留)；没删时第三项为 None。"""
         if not self.collar_region or not hands or not positions:
-            return hands, 0
+            return hands, 0, None
         xlim, zmin, zmax = self.collar_region
         if max(hands) >= len(positions):
-            return hands, 0
+            return hands, 0, None
         parent = {}
 
         def find(x):
@@ -21891,16 +21998,94 @@ class Jane25Fix:
             if abs(cx) < xlim and zmin < cz < zmax:
                 drop |= vs
         if not drop:
-            return hands, 0
+            return hands, 0, None
         keep = []
         removed = 0
+        flags = []
         for i in range(0, len(hands), 3):
             t = hands[i:i + 3]
             if all(v in drop for v in t):
                 removed += 1
+                flags.append(False)
             else:
                 keep += t
-        return keep, removed
+                flags.append(True)
+        return keep, removed, flags
+
+    @staticmethod
+    def _drawn_tris(lines, ib_res):
+        """节里切到 ib = ib_res 后，所有数字 drawindexed（不管在哪个 if 里）
+        覆盖了哪些三角（原三角序号）。auto 表示整条都画。
+        用来判断 mod 到底画不画手：一个手段都没有的 mod 手靠游戏 Arms，
+        拆了反而没手，只映射骨骼不拆。"""
+        tris = set()
+        cur = None
+        seen = False
+        for raw in lines:
+            s = raw.split(';', 1)[0].strip()
+            if not s:
+                continue
+            m = re.match(r'(?i)^ib\s*=\s*(\S+)', s)
+            if m:
+                cur = m.group(1).lower()
+                if cur == ib_res.lower():
+                    seen = True
+                continue
+            if cur != ib_res.lower():
+                continue
+            if re.match(r'(?i)^drawindexed\s*=\s*auto\b', s):
+                return 'all'
+            m = re.match(r'(?i)^drawindexed\s*=\s*(\d+)\s*,\s*(\d+)', s)
+            if m:
+                cnt, st = int(m.group(1)), int(m.group(2))
+                if cnt > 0:
+                    for t in range(st // 3, (st + cnt) // 3):
+                        tris.add(t)
+        return tris if seen else None
+
+    @staticmethod
+    def _remap_seg_draws(text, rank_maps, counts=None):
+        """按拆分后的三角顺序重写 drawindexed 段。
+        rank_maps: {ib 资源名小写: 该资源原三角序号 -> 本类第几个三角（不是 -1）}
+        段内没有本类三角的 drawindexed 压成 0，避免越界。
+        counts: {资源名小写: 拆分后该资源的索引数}；drawindexed = auto 会用
+        游戏原始 count，拆分后 IB 变短，必须换成显式全量。"""
+        lines = text.splitlines(keepends=True)
+        cur = None
+        out = []
+        for line in lines:
+            code = line.split(';', 1)[0]
+            m = re.match(r'^[ \t]*ib[ \t]*=[ \t]*(\S+)', code, re.I)
+            if m:
+                cur = m.group(1).lower()
+                out.append(line)
+                continue
+            if code.lstrip().startswith('['):
+                cur = None
+                out.append(line)
+                continue
+            m = re.match(r'^([ \t]*drawindexed[ \t]*=[ \t]*)auto([ \t]*)(.*)$', code, re.I)
+            if m and cur in rank_maps and counts and cur in counts:
+                out.append(m.group(1) + str(counts[cur]) + ', 0, 0'
+                           + m.group(2) + m.group(3) + line[m.end():])
+                continue
+            m = re.match(r'^([ \t]*drawindexed[ \t]*=[ \t]*)(\d+)([ \t]*,[ \t]*)(\d+)(.*)$',
+                         code, re.I)
+            if m and cur in rank_maps:
+                rank = rank_maps[cur]
+                cnt, st = int(m.group(2)), int(m.group(4))
+                t0, t1 = st // 3, (st + cnt) // 3
+                picked = [rank[t] for t in range(t0, min(t1, len(rank)))
+                          if rank[t] >= 0]
+                if picked:
+                    body = (m.group(1) + str(len(picked) * 3) + m.group(3)
+                            + str(picked[0] * 3) + m.group(5))
+                else:
+                    body = m.group(1) + '0' + m.group(3) + '0' + m.group(5)
+                out.append(body + line[m.end():])
+                continue
+            out.append(line)
+        return ''.join(out)
 
     # ---------- build one ini ----------
     def build_ini(self, ini_path: Path):
@@ -21912,11 +22097,16 @@ class Jane25Fix:
         if self.MARKER in text:
             self.skip_reason = '已有 {} 标记'.format(self.MARKER)
             return None
+        if self.MERGE_MARKER in text:
+            self.skip_reason = '已有 {} 标记'.format(self.MERGE_MARKER)
+            return None
         if '294a319a' in text:
             self.skip_reason = '已有 Arms 节（294a319a），判定已拆过'
             return None
-        if not (any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
-                    for h in self.POS_HASHES)
+        if not ((any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                     for h in self.POS_HASHES)
+                 or any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.BLEND_HASHES))
                 and any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
                         for h in self.IB_HASHES)):
             return None
@@ -21927,6 +22117,11 @@ class Jane25Fix:
         ini_dir = ini_path.parent
 
         pos_secs = [s for s in sections if self._sec_hash(s) in self.POS_HASHES]
+        blend_secs = [s for s in sections if self._sec_hash(s) in self.BLEND_HASHES]
+        if not pos_secs:
+            # 自定义/旧版 mod 可能没有固定 Position hash 的节；
+            # 用活动 Blend hash 的节当入口，从它的 vb0 找 Position。
+            pos_secs = blend_secs
         tex_secs = [s for s in sections if self._sec_hash(s) in self.TEX_HASHES]
         lim_secs = [s for s in sections if self._sec_hash(s) in self.LIM_HASHES]
         ib_all = [s for s in sections if self._sec_hash(s) in self.IB_HASHES]
@@ -22052,8 +22247,28 @@ class Jane25Fix:
             self.warnings.append(
                 'HairB 含 {} 个手骨顶点（非标准结构）；工具不修复这种 mod，跳过'.format(second_hand))
 
+        # 所有节里切到该 IB 后画了哪些三角（含条件分支）：判断 mod 到底画不画手。
+        # 有的 mod 把手段放在别的节末尾（比如身体节切回头发 IB 画手）。
+        drawn_tris = {}
+        for r in ib_res:
+            combined = None
+            for s in sections:
+                if not any(re.match(r'(?i)^\s*ib\s*=\s*' + re.escape(r) + r'\s*$',
+                                    l.split(';', 1)[0].strip())
+                           for l in s['lines']):
+                    continue
+                dt = self._drawn_tris(s['lines'], r)
+                if dt == 'all':
+                    combined = 'all'
+                    break
+                if dt:
+                    combined = (combined if isinstance(combined, set) else set()) | dt
+            drawn_tris[r] = combined
+
         ib_split = {}
         hands_by_res = {}
+        seg_ranks = {}
+        hands_default = {}
         collar_total = 0
         for r in ib_res:
             p = self._resolve(ini_dir, r, resources)
@@ -22071,25 +22286,48 @@ class Jane25Fix:
                 if self._dump_fixed(rows_all, mod_positions, set(inds)):
                     self.skip_reason = '骨索引和简 dump 一致，判定已修过'
                     return None
+            ntri = len(inds) // 3
             hair = []
             hands = []
+            hair_rank = [-1] * ntri
+            hands_rank = [-1] * ntri
+            hands_tri_seq = []
             mixed = 0
-            for i in range(0, len(inds), 3):
-                t = inds[i:i + 3]
+            for ti in range(ntri):
+                t = inds[ti * 3:ti * 3 + 3]
                 cs = [comp[v] for v in t]
                 if all(c == 'R' for c in cs):
+                    hair_rank[ti] = len(hair) // 3
                     hair += t
                 elif all(c == 'H' for c in cs):
+                    hands_rank[ti] = len(hands) // 3
+                    hands_tri_seq.append(ti)
                     hands += t
                 else:
                     mixed += 1
             if mixed:
                 self.skip_reason = 'IB 里有跨头发/手的三角面，无法按骨骼集合拆'
                 return None
-            hands, collar_removed = self._filter_collar_hands(hands, mod_positions)
+            hands, collar_removed, keep_flags = self._filter_collar_hands(hands, mod_positions)
+            if keep_flags is not None:
+                # 领子删掉后，手在 Arms IB 里的顺序要重排
+                hands_rank = [-1] * ntri
+                n = 0
+                for ti, keep in zip(hands_tri_seq, keep_flags):
+                    if keep:
+                        hands_rank[ti] = n
+                        n += 1
             collar_total += collar_removed
             ib_split[r] = (p, hair, hands)
+            seg_ranks[r] = (hair_rank, hands_rank)
             hands_by_res[r] = len(hands)
+            dt = drawn_tris.get(r)
+            if dt == 'all':
+                hands_default[r] = False
+            elif dt is None:
+                hands_default[r] = None
+            else:
+                hands_default[r] = all(t not in dt for t in hands_tri_seq)
         if not any(hands_by_res.values()):
             self.skip_reason = '拆完没有手（可能已经拆过）'
             return None
@@ -22101,8 +22339,64 @@ class Jane25Fix:
                 self.skip_reason = '{} 里没有旧头发编号，判定已套过表'.format(p.name)
                 return None
 
+        # 手只在 if 分支里画（默认造型靠游戏自己的 Arms）的 mod：拆了反而把手
+        # 从游戏绘制里掐掉，默认造型就没手。这种只重映射骨骼，IB/INI 不动。
+        judged = [hands_default[r] for r in ib_res if hands_by_res[r]]
+        if judged and all(j is True for j in judged):
+            merged_table = dict(self.M65)
+            merged_table.update(self.M61)
+            writes, backups, markers = [], [], []
+            for r, (p, data, comp, sfx) in blend_info.items():
+                writes.append((p, self._remap(data, merged_table)))
+                backups.append((p, data))
+                markers.append(p)
+            text2 = text.rstrip() + '\n; {}\n'.format(self.MERGE_MARKER)
+            return {
+                'ini': ini_path,
+                'orig': text,
+                'new': text2,
+                'writes': writes,
+                'backups': backups,
+                'markers': markers,
+                'mode': 'merge',
+                'hair_verts': hair_verts,
+                'ib_count': 0,
+                'hands_count': 0,
+                'collar_removed': 0,
+                'summary': ('{}：头发顶点 {}，默认造型不画手（游戏手保留），'
+                            '只重映射骨骼 65/61，不拆 IB').format(ini_path.name, hair_verts),
+            }
+
         blend_arms = {r: r + '_Arms' for r in blend_info}
         ib_arms = {r: r + '_Arms' for r in ib_res}
+
+        # 有的 mod 在别的节末尾切回头发 IB 画手（比如身体节里 $AB==0 画 handA）；
+        # 这些 draw 要搬到 Arms 节，否则拆完手没了。
+        extra_hand_blocks = {r: [] for r in ib_res}
+        root_ids = {s['start'] for s in ib_roots}
+        for s in sections:
+            if s['start'] in root_ids:
+                continue
+            cur_r = None
+            block = []
+            for raw in s['lines']:
+                code = raw.split(';', 1)[0].strip()
+                m = re.match(r'(?i)^ib\s*=\s*(\S+)', code)
+                if m:
+                    if cur_r is not None and block:
+                        extra_hand_blocks[cur_r].append(''.join(block))
+                    cur_r = next((x for x in ib_res
+                                  if x.lower() == m.group(1).lower()), None)
+                    block = []
+                    continue
+                if cur_r is None:
+                    continue
+                if re.match(r'(?i)^(if[\s(]|elseif[\s(]|else\b|endif\b)', code):
+                    block.append(raw)
+                elif re.match(r'(?i)^drawindexed\s*=\s*\d', code):
+                    block.append(raw)
+            if cur_r is not None and block:
+                extra_hand_blocks[cur_r].append(''.join(block))
         hair_counts = {r: len(hair) for r, (p, hair, hands) in ib_split.items()}
         hands_all = dict(hands_by_res)
         hands_all.update({r + '_Arms': c for r, c in hands_by_res.items()})
@@ -22148,7 +22442,10 @@ class Jane25Fix:
             if old:
                 text2 = text2.replace('filename = ' + old,
                                       'filename = ' + self._sibling(old, '_Hair', '.ib'))
-        text2 = self._fix_drawcounts(text2, hair_counts)
+        text2 = self._remap_seg_draws(
+            text2,
+            {r.lower(): seg_ranks[r][0] for r in ib_res},
+            {r.lower(): len(ib_split[r][1]) for r in ib_res})
 
         extra_res = []
         for r, (p, data, comp, sfx) in blend_info.items():
@@ -22175,6 +22472,7 @@ class Jane25Fix:
         clone_sections.sort(key=lambda s: s['start'])
 
         pos_set = {s['start'] for s in pos_closure}
+        blend_set = {s['start'] for s in blend_secs}
         tex_set = {s['start'] for s in tex_closure}
         lim_set = {s['start'] for s in lim_closure}
         existing = {s['name'].strip().lower() for s in sections}
@@ -22192,7 +22490,9 @@ class Jane25Fix:
 
         arms_hash_for = {}
         for s in clone_sections:
-            if s['start'] in pos_set:
+            if s['start'] in blend_set:
+                arms_hash_for[s['start']] = self.ARMS_BLEND
+            elif s['start'] in pos_set:
                 arms_hash_for[s['start']] = self.ARMS_POS
             elif s['start'] in tex_set:
                 arms_hash_for[s['start']] = self.ARMS_TEX
@@ -22227,7 +22527,18 @@ class Jane25Fix:
                               body, count=1)
             if s['start'] in lim_set:
                 body = self._add_limit(body, target_hash, hair_verts)
-            body = self._fix_drawcounts(body, hands_all)
+            # 别的节里切回头发 IB 画的手段，追加到 Arms 节末尾
+            m_ib = re.search(r'(?im)^\s*ib\s*=\s*(\S+)', body)
+            clone_r = None
+            if m_ib:
+                clone_r = next((x for x in ib_res
+                                if ib_arms[x].lower() == m_ib.group(1).lower()), None)
+            if clone_r and extra_hand_blocks.get(clone_r):
+                body = body.rstrip() + '\n' + ''.join(extra_hand_blocks[clone_r]) + '\n'
+            body = self._remap_seg_draws(
+                body,
+                {ib_arms[r].lower(): seg_ranks[r][1] for r in ib_res},
+                {ib_arms[r].lower(): len(ib_split[r][2]) for r in ib_res})
             clone_text.append(body)
 
         text2 = text2.rstrip() + '\n' + ''.join(clone_text)
@@ -22302,10 +22613,13 @@ class Jane25Fix:
                 if not bak.exists():
                     bak.write_bytes(data)
             created = []
+            backed = {b for b, _ in item['backups']}
             for path, data in item['writes']:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-                created.append(path)
+                # 覆盖原文件的（合并骨骼路径）不算新文件，还原时不能删
+                if path not in backed:
+                    created.append(path)
             marker_paths = []
             for buf in item['markers']:
                 mp = buf.with_name(buf.stem + '.vgx_REMAP_APPLIED.empty')
@@ -22329,7 +22643,10 @@ class Jane25Fix:
             data['files'] = sorted(files)
             manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2),
                                 encoding='utf-8')
-            print('  [Jane25] {} -> Hair/Arms 已拆'.format(ini))
+            if item.get('mode') == 'merge':
+                print('  [Jane25] {} -> 骨骼已重映射（不拆）'.format(ini))
+            else:
+                print('  [Jane25] {} -> Hair/Arms 已拆'.format(ini))
         return len(items)
 
 
@@ -22344,9 +22661,10 @@ def jane_target_state(target):
             text = ini.read_text(encoding='utf-8', errors='surrogateescape')
         except Exception:
             continue
-        if '3275b812' in text and '33a09cfe' in text:
+        active = '\n'.join(line.split(';', 1)[0] for line in text.splitlines())
+        if any(h in active for h in ('3275b812', '33a09cfe', 'fa617c9a', '74bc0b7f', 'e42171df')):
             new = True
-        elif any(h in text for h in ('9268a5af', 'e7a3b7dc')):
+        elif any(h in active for h in ('9268a5af', 'e7a3b7dc', 'acec29f8', '2d06e785', '8721477f')):
             old = True
     if new:
         return 'new'
@@ -22880,9 +23198,12 @@ def run_once(action, target: Path):
                 return
             n = jane.apply(jane_items)
             collar = sum(int(it.get('collar_removed') or 0) for it in jane_items)
-            detail = 'Hair/Arms 拆分、65/61 骨表、Arms 节、索引段/上限'
-            if collar:
-                detail += '；删领子 {} 三角'.format(collar)
+            if all(it.get('mode') == 'merge' for it in jane_items):
+                detail = '骨骼 65/61 重映射（默认造型不画手，游戏手保留），IB/INI 不拆'
+            else:
+                detail = 'Hair/Arms 拆分、65/61 骨表、Arms 节、索引段/上限'
+                if collar:
+                    detail += '；删领子 {} 三角'.format(collar)
             print(c('结论：简 2.5 已修 —— {} 个 ini：{}。'.format(n, detail), Style.GREEN))
             return
     # 通用脸部修复只看内嵌名单里的 hash，不碰帧缓冲结构，动态 mod 也照修

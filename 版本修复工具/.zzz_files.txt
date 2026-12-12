@@ -1,4 +1,4 @@
-# zzz_fix manifest v3.4A
+# zzz_fix manifest v3.4B
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Blend.buf
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Position.buf
 dump/哲-泳装/0ec31440-1008-0/TYPE_GPU_P12_N12_TA16_C4_T4_T1-8_T2-4_BW16_BI16_/0ec31440-1008-0-Texcoord.buf

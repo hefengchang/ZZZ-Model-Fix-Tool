@@ -35,7 +35,20 @@ r"""
               mod 认了、但 dump 里它还有第 2 段起没人 match 的索引段 -> 也出一节 skip
         只动 ini（备份 .texfmt.bak）
 
-    五类互相独立，哪个命中修哪个；都没命中就什么都不做。
+    六、简 2.5 Hair/Arms 拆分（自动，不用选模式）
+        简 2.5 把 Hair 拆成 Hair + Arms（手）。老 mod 的头发槽里混着头发和手：
+        按骨骼集合拆 IB，Blend 复制两份分别套 65 / 61 条表，克隆 Hair 节为 Arms。
+        只修最新 2.5 hash；ini 还是 2.4 旧 hash 时跳过，先跑版本Hash修复。
+        必须有简的 dump 参照（3275b812 + 294a319a）；没选/没有参照不修。
+        当前参照不是简时，按 mod 的 hash 自动挑最匹配的简组，
+        并报出选中的组名；没有简组不修。
+        参照就绪后：按骨骼集合拆、套 65/61 条表、克隆 Arms、改索引段/上限；
+        再从 Arms dump 推出领子区域，自动删原版领子块（手在两侧、领子在中心）。
+        先于 VGX 跑，跑完标记 Blend，VGX 那步不会重复套表。
+        已修过（Jane25_Split_Applied 标记 / Arms 294a319a / 备份 / 已套表）
+        直接跳过，后面的 VGX/贴图格式也不再跑，避免二次修改。
+
+    六类互相独立，哪个命中修哪个；都没命中就什么都不做。
 
     逐帧动态 mod（ini 里带按时间切换的变量，或同一网格十几套编号缓冲）
     默认整包不处理，会写明原因并问一次「仍然强制修复吗」。
@@ -44,8 +57,8 @@ r"""
 
 三套模式（启动时选；拖放界面输 m 可以换）
     1 = 索引与顶点修复（默认）
-        就是上面说的这两样：VGX 按角色表，texcoord 按 TEXCOORD_TARGETS
-        或 dump 参照。要选一组参照。
+        上面六类一起跑；简 2.5 Hair/Arms 拆分只认 hash、不需要参照，会先跑。
+        其余 VGX 按角色表，texcoord 按 TEXCOORD_TARGETS 或 dump 参照，要选一组参照。
 
     2 = 通用脸部修复
     3 = 网格拆分修复
@@ -384,6 +397,40 @@ VGX_CHARACTERS = [
                    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 29, 27, 31, 78, 77,
                    89, 88, 94, 95, 92, 96, 93, 98, 99, 100, 101, 102, 103, 97, 105, 104, 110, 113, 114, 111,
                    115, 112, 117, 109, 118, 119, 120, 121, 122, 116, 124, 123],
+    },
+    {
+        'name':   '简 头发 2.4->2.5',
+        # 1.4 -> 2.5 头发 65 条；hashes 同时含旧/新 position，
+        # hash 更新前后都能命中。
+        'hashes': ['e7a3b7dc', '33a09cfe'],
+        'old':    [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+                   40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+                   90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+                   104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+                   116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126],
+        'new':    [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                   19, 20, 18, 22, 23, 24, 25, 26, 27, 28, 21, 29, 30, 31,
+                   33, 34, 32, 36, 37, 35, 38, 39, 40, 41, 42, 44, 45, 46,
+                   48, 47, 43, 49, 52, 53, 54, 55, 50, 51,
+                   56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68],
+    },
+    {
+        'name':   '简 手 2.4->2.5',
+        # 2.5 把 Arms 拆出去后，旧合并骨盘里的手骨 61 条。
+        # hashes 用 Arms 的 Position hash。
+        'hashes': ['82e7c056'],
+        'old':    [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                   18, 19, 20, 21, 22, 23, 24, 25,
+                   54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+                   68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+                   82, 83, 84, 85, 86, 87, 88, 89,
+                   127, 128, 129],
+        'new':    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                   14, 15, 16, 17, 18, 19, 20, 21,
+                   22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+                   36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                   50, 51, 52, 53, 54, 55, 56, 57,
+                   58, 59, 60],
     },
 
 ]
@@ -6291,6 +6338,8 @@ def restore(target: Path):
         backup.unlink()
         print(c('已还原: "{}"'.format(ini_path), Style.GREEN))
     for path in split_files:
+        if not path.exists():
+            continue
         try:
             path.unlink()
             print(c('已删掉拆分文件: "{}"'.format(path), Style.GREEN))
@@ -6842,6 +6891,1227 @@ def merged_draw_apply(planned, total=None, done0=0):
         print(c('已修 [合并件]: "{}"  {}'.format(ini_path.name, item['section']), Style.GREEN))
         if total:
             iv_progress(done0 + index, total, ini_path.name)
+
+
+class Jane25Fix:
+    MARKER = 'Jane25_Split_Applied'
+    MERGE_MARKER = 'Jane25_Merge_Applied'
+
+    POS_HASHES = ('33a09cfe',)
+    TEX_HASHES = ('fa617c9a',)
+    LIM_HASHES = ('74bc0b7f',)
+    BLEND_HASHES = ('e42171df',)
+    IB_HASHES = ('3275b812',)
+
+    ARMS_POS = '82e7c056'
+    ARMS_TEX = '6d482e21'
+    ARMS_LIM = '2b5dc947'
+    ARMS_BLEND = 'd06a9206'
+    ARMS_IB = '294a319a'
+
+    NEW_POS = '33a09cfe'
+    NEW_TEX = 'fa617c9a'
+    NEW_LIM = '74bc0b7f'
+    NEW_BLEND = 'e42171df'
+    NEW_IB = '3275b812'
+
+    BODY_POS = '10050266'
+    BODY_LIM = '0e1c6740'
+
+    # 1.4 -> 2.5 头发 65 条
+    OLD_IDX = list(range(26, 54)) + list(range(90, 127))
+    NEW_IDX = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+               19, 20, 18, 22, 23, 24, 25, 26, 27, 28, 21, 29, 30, 31,
+               33, 34, 32, 36, 37, 35, 38, 39, 40, 41, 42, 44, 45, 46,
+               48, 47, 43, 49, 52, 53, 54, 55, 50, 51,
+               56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68]
+    # 1.4 -> 2.5 手 61 条
+    M65 = dict(zip(OLD_IDX, NEW_IDX))
+    M61 = {}
+    for _o in range(4, 26):
+        M61[_o] = _o - 4
+    for _o in range(54, 90):
+        M61[_o] = _o - 32
+    for _o in range(127, 130):
+        M61[_o] = _o - 69
+    H = set(M61)
+    HR = set(range(0, 4)) | set(range(26, 54)) | set(range(90, 127))
+
+    def __init__(self, target, collar_region=None, dump_meshes=None):
+        self.target = Path(target)
+        self.blend_cache = {}
+        self.ib_cache = {}
+        self.dump_meshes = dump_meshes or {}
+        self.has_jane_dump = self._has_jane_dump(self.dump_meshes)
+        self.collar_region = collar_region or self.region_from_dumps(self.dump_meshes)
+        self.skips = []
+        self.skip_reason = ''
+        self.warnings = []
+
+    @staticmethod
+    def _has_jane_dump(dump_meshes):
+        ibs = {str(info.get('ib_hash', '')).lower()
+               for info in (dump_meshes or {}).values()}
+        return '3275b812' in ibs and '294a319a' in ibs
+
+    @staticmethod
+    def _backup_like(buf):
+        """同名文件里有没有备份/已修标记（和工具其他步骤的 find_backup_like 一致）"""
+        try:
+            names = [p.name for p in buf.parent.iterdir() if p.is_file()]
+        except OSError:
+            return ''
+        stem = buf.stem
+        for name in names:
+            if name == buf.name or not name.startswith(stem):
+                continue
+            upper = name.upper()
+            if 'BACKUP' in upper or 'REMAP_APPLIED' in upper or '_DONE' in upper:
+                return name
+        return ''
+
+    def _dump_fixed(self, rows, positions, used):
+        """没标记时按内容判：mod 的主骨已经和简 Hair dump 对得上，
+        再套 65 表不会更好 -> 判定已修。"""
+        hair = None
+        for info in self.dump_meshes.values():
+            if (str(info.get('ib_hash', '')).lower() == '3275b812'
+                    and info.get('blend_buf') and info.get('position_buf')):
+                hair = info
+                break
+        if not hair or not rows or not positions:
+            return False
+        try:
+            _b, drows = self._read_blend(Path(hair['blend_buf']))
+            data = Path(hair['position_buf']).read_bytes()
+            dpos = [struct.unpack_from('<3f', data, i * 40)
+                    for i in range(len(data) // 40)]
+        except Exception:
+            return False
+        if not drows or not dpos:
+            return False
+        cell = 0.05
+        grid = {}
+        for i, p in enumerate(dpos):
+            grid.setdefault((int(p[0] // cell), int(p[1] // cell), int(p[2] // cell)),
+                            []).append(i)
+
+        def dom(row):
+            w, idx = row
+            k = max(range(4), key=lambda x: w[x])
+            return idx[k]
+
+        pairs = []
+        for v in used:
+            if v >= len(rows) or v >= len(positions):
+                continue
+            p = positions[v]
+            key = (int(p[0] // cell), int(p[1] // cell), int(p[2] // cell))
+            best = None
+            bd = cell * cell
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for di in grid.get((key[0] + dx, key[1] + dy, key[2] + dz), ()):
+                            q = dpos[di]
+                            d = ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+                                 + (p[2] - q[2]) ** 2)
+                            if d < bd:
+                                bd = d
+                                best = di
+            if best is not None:
+                pairs.append((v, best))
+        if len(pairs) < 64:
+            return False
+        before = after = 0
+        for v, di in pairs:
+            m = dom(rows[v])
+            d = dom(drows[di])
+            if m == d:
+                before += 1
+            if self.M65.get(m, m) == d:
+                after += 1
+        n = len(pairs)
+        before /= n
+        after /= n
+        return before >= 0.80 and after <= before + 0.02
+
+    def hairb_hand_count(self, ini_path):
+        """轻量检查：只读 HairB 的 IB/Blend，数手骨顶点，不做整套拆分计划。"""
+        try:
+            text = ini_path.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            return 0
+        if not (any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                    for h in self.POS_HASHES)
+                and any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.IB_HASHES)):
+            return 0
+        lines = text.splitlines(keepends=True)
+        sections = self._parse_sections(lines)
+        resources = self._parse_resources(sections)
+        pos_secs = [s for s in sections if self._sec_hash(s) in self.POS_HASHES]
+        ib_all = [s for s in sections if self._sec_hash(s) in self.IB_HASHES]
+        if not pos_secs or not ib_all:
+            return 0
+        def match_first(sec):
+            v = self._section_kv(sec).get('match_first_index', [None])[0]
+            return int(v) if v and v.strip().isdigit() else None
+        pos_closure = self._own_commandlists(sections, pos_secs)
+        blend_res = []
+        for s in pos_closure:
+            for v in self._section_kv(s).get('vb2', []):
+                v = v.strip()
+                if v and v not in blend_res:
+                    blend_res.append(v)
+        comp = None
+        seen = set()
+        ini_dir = ini_path.parent
+        for r in blend_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                continue
+            try:
+                key = str(p.resolve())
+            except OSError:
+                key = str(p)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                _d, rows = self._read_blend(p)
+            except Exception:
+                continue
+            comp = self._dominant_comp(rows)
+            break
+        if comp is None:
+            return 0
+        total = 0
+        seen = set()
+        for s in ib_all:
+            if match_first(s) in (None, 0):
+                continue
+            for run in self._section_kv(s).get('run', []):
+                nxt = self._find_section(sections, run.split()[0])
+                if not nxt:
+                    continue
+                for v in self._section_kv(nxt).get('ib', []):
+                    v = v.strip()
+                    if not v:
+                        continue
+                    p = self._resolve(ini_dir, v, resources)
+                    if not p or not p.exists():
+                        continue
+                    try:
+                        key = str(p.resolve())
+                    except OSError:
+                        key = str(p)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    try:
+                        si = self._load_ib(p)
+                    except Exception:
+                        continue
+                    if not si or max(si) >= len(comp):
+                        continue
+                    total += sum(1 for vv in set(si) if comp[vv] == 'H')
+        return total
+
+    @classmethod
+    def region_from_dumps(cls, dump_meshes):
+        """从 Arms dump（294a319a）推出领子区域：中心/颈部 = 领子，两侧 = 手。"""
+        if not dump_meshes:
+            return None
+        for info in dump_meshes.values():
+            if str(info.get('ib_hash', '')).lower() != '294a319a':
+                continue
+            pbuf = info.get('position_buf')
+            if not pbuf:
+                continue
+            pbuf = Path(pbuf)
+            if not pbuf.exists():
+                continue
+            folder = pbuf.parent
+            ibs = sorted(folder.glob('*.ib'))
+            if not ibs:
+                continue
+            try:
+                pos = pbuf.read_bytes()
+                n = len(pos) // 40
+                P = [struct.unpack_from('<3f', pos, i * 40) for i in range(n)]
+                data = ibs[0].read_bytes()
+                inds = struct.unpack('<%dI' % (len(data) // 4), data)
+            except Exception:
+                continue
+            if not inds or max(inds) >= len(P):
+                continue
+            parent = {}
+            def find(x):
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+            def union(a, b):
+                ra, rb = find(a), find(b)
+                if ra != rb:
+                    parent[rb] = ra
+            for v in set(inds):
+                parent[v] = v
+            for i in range(0, len(inds), 3):
+                union(inds[i], inds[i + 1])
+                union(inds[i + 1], inds[i + 2])
+            comps = {}
+            for v in set(inds):
+                comps.setdefault(find(v), set()).add(v)
+            collar = []
+            for vs in comps.values():
+                xs = [P[v][0] for v in vs]
+                zs = [P[v][2] for v in vs]
+                cx = sum(xs) / len(xs)
+                cz = sum(zs) / len(zs)
+                # 真领子只在中心（|x|<0.10）且高于肩线（z>1.40）；
+                # 0.10-0.25 那一圈是袖子，不能当领子删。
+                if abs(cx) < 0.10 and cz > 1.40:
+                    collar.append((abs(cx), cx, cz, min(zs), max(zs)))
+            if not collar:
+                continue
+            x_max = max(c[0] for c in collar)
+            z_min = min(c[3] for c in collar)
+            z_max = max(c[4] for c in collar)
+            return (max(0.10, x_max + 0.05),
+                    max(0.80, z_min - 0.05),
+                    min(1.95, z_max + 0.05))
+        return None
+
+    # ---------- ini parsing ----------
+    @staticmethod
+    def _parse_sections(lines):
+        heads = []
+        for i, line in enumerate(lines):
+            m = re.match(r'^[ \t]*\[([^\]]+)\][ \t]*(?:\r?\n)?$', line)
+            if m:
+                heads.append((i, m.group(1).strip()))
+        out = []
+        for k, (start, name) in enumerate(heads):
+            end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
+            out.append({'name': name, 'start': start, 'end': end,
+                        'lines': lines[start:end]})
+        return out
+
+    @staticmethod
+    def _section_kv(sec):
+        kv = {}
+        for line in sec['lines'][1:]:
+            line = line.strip()
+            if not line or line.startswith(';'):
+                continue
+            m = re.match(r'([^=\s]+)\s*=\s*(.*?)\s*$', line)
+            if m:
+                kv.setdefault(m.group(1).lower(), []).append(m.group(2))
+        return kv
+
+    @classmethod
+    def _sec_hash(cls, sec):
+        vals = cls._section_kv(sec).get('hash')
+        return vals[0].lower() if vals else None
+
+    @staticmethod
+    def _find_section(sections, name):
+        low = name.strip().lower()
+        for s in sections:
+            if s['name'].strip().lower() == low:
+                return s
+        return None
+
+    @classmethod
+    def _own_commandlists(cls, sections, roots):
+        seen = set()
+        queue = list(roots)
+        while queue:
+            s = queue.pop(0)
+            key = (s['start'], s['end'])
+            if key in seen:
+                continue
+            seen.add(key)
+            for run in cls._section_kv(s).get('run', []):
+                name = run.split()[0] if run.split() else ''
+                nxt = cls._find_section(sections, name)
+                if nxt is not None and (nxt['start'], nxt['end']) not in seen:
+                    queue.append(nxt)
+        return [s for s in sections if (s['start'], s['end']) in seen]
+
+    @staticmethod
+    def _parse_resources(sections):
+        res = {}
+        for s in sections:
+            if not s['name'].strip().lower().startswith('resource'):
+                continue
+            kv = Jane25Fix._section_kv(s)
+            fname = kv.get('filename', [None])[0]
+            if fname is None:
+                continue
+            res[s['name'].strip()] = fname.strip().strip('"')
+        return res
+
+    @staticmethod
+    def _resolve(ini_dir, res_name, resources):
+        fname = resources.get(res_name)
+        if fname is None:
+            for k, v in resources.items():
+                if k.lower() == res_name.lower():
+                    fname = v
+                    break
+        if fname is None:
+            return None
+        return Path(ini_dir) / fname.replace('\\', '/')
+
+    @staticmethod
+    def _suffix_of(name):
+        m = re.search(r'\.(\d+)$', name)
+        return m.group(1) if m else None
+
+    @staticmethod
+    def _sibling(filename, tag, ext):
+        m = re.match(r'^(.*[\\/])?([^\\/]+?)(\.[^.\\/]+)$', filename)
+        if not m:
+            return filename
+        return (m.group(1) or '') + m.group(2) + tag + ext
+
+    # ---------- buffers ----------
+    @staticmethod
+    def _load_ib(path):
+        data = path.read_bytes()
+        return list(struct.unpack('<%dI' % (len(data) // 4), data))
+
+    @staticmethod
+    def _read_blend(path):
+        data = path.read_bytes()
+        if len(data) % 32:
+            raise ValueError('{} not multiple of 32'.format(path))
+        rows = []
+        for i in range(len(data) // 32):
+            rows.append((struct.unpack_from('<4f', data, i * 32),
+                         struct.unpack_from('<4I', data, i * 32 + 16)))
+        return data, rows
+
+    @classmethod
+    def _dominant_comp(cls, rows):
+        comp = []
+        for w, idx in rows:
+            k = max(range(4), key=lambda x: w[x])
+            o = idx[k]
+            if o in cls.H:
+                comp.append('H')
+            elif o in cls.HR:
+                comp.append('R')
+            else:
+                comp.append('?')
+        return comp
+
+    @staticmethod
+    def _remap(data, table):
+        out = bytearray(data)
+        for i in range(len(data) // 32):
+            ii = struct.unpack_from('<4I', data, i * 32 + 16)
+            struct.pack_into('<4I', out, i * 32 + 16, *[table.get(v, v) for v in ii])
+        return bytes(out)
+
+    # ---------- ini edits ----------
+    @staticmethod
+    def _add_limit(text, new_hash, count):
+        pat = re.compile(r'(?im)^(\s*\[[^\]]+\]\s*\n\s*hash\s*=\s*' + new_hash + r'\s*\n)')
+        out = []
+        last = 0
+        for m in pat.finditer(text):
+            body_end = text.find('\n[', m.end())
+            body = text[m.end(): body_end if body_end != -1 else len(text)]
+            if re.search(r'(?im)^\s*override_vertex_count\s*=', body):
+                continue
+            out.append(text[last:m.end()])
+            out.append('override_vertex_count = {}\noverride_byte_stride = 40\n'.format(count))
+            last = m.end()
+        out.append(text[last:])
+        return ''.join(out)
+
+    @staticmethod
+    def _fix_drawcounts(text, counts):
+        lines = text.splitlines(keepends=True)
+        current = None
+        for i, line in enumerate(lines):
+            m = re.match(r'^((?:\s*))(ib\s*=\s*)(\S+)(.*)$', line, re.I)
+            if m:
+                current = m.group(3)
+                continue
+            m = re.match(r'^(\s*drawindexed\s*=\s*)(\d+)(\s*,.*)$', line, re.I)
+            if m and current in counts:
+                lines[i] = m.group(1) + str(counts[current]) + m.group(3)
+        return ''.join(lines)
+
+    def _filter_collar_hands(self, hands, positions):
+        """从 Arms 的手三角里去掉中心/颈部的原版领子块。
+        collar_region 由 Arms dump 推出来：中心 = 领子，两侧 = 手。
+        返回 (保留的索引, 删掉的三角数, 每个手三角是否保留)；没删时第三项为 None。"""
+        if not self.collar_region or not hands or not positions:
+            return hands, 0, None
+        xlim, zmin, zmax = self.collar_region
+        if max(hands) >= len(positions):
+            return hands, 0, None
+        parent = {}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        for v in set(hands):
+            parent[v] = v
+        for i in range(0, len(hands), 3):
+            union(hands[i], hands[i + 1])
+            union(hands[i + 1], hands[i + 2])
+        comps = {}
+        for v in set(hands):
+            comps.setdefault(find(v), set()).add(v)
+        drop = set()
+        for vs in comps.values():
+            xs = [positions[v][0] for v in vs]
+            zs = [positions[v][2] for v in vs]
+            cx = sum(xs) / len(xs)
+            cz = sum(zs) / len(zs)
+            if abs(cx) < xlim and zmin < cz < zmax:
+                drop |= vs
+        if not drop:
+            return hands, 0, None
+        keep = []
+        removed = 0
+        flags = []
+        for i in range(0, len(hands), 3):
+            t = hands[i:i + 3]
+            if all(v in drop for v in t):
+                removed += 1
+                flags.append(False)
+            else:
+                keep += t
+                flags.append(True)
+        return keep, removed, flags
+
+    @staticmethod
+    def _drawn_tris(lines, ib_res):
+        """节里切到 ib = ib_res 后，所有数字 drawindexed（不管在哪个 if 里）
+        覆盖了哪些三角（原三角序号）。auto 表示整条都画。
+        用来判断 mod 到底画不画手：一个手段都没有的 mod 手靠游戏 Arms，
+        拆了反而没手，只映射骨骼不拆。"""
+        tris = set()
+        cur = None
+        seen = False
+        for raw in lines:
+            s = raw.split(';', 1)[0].strip()
+            if not s:
+                continue
+            m = re.match(r'(?i)^ib\s*=\s*(\S+)', s)
+            if m:
+                cur = m.group(1).lower()
+                if cur == ib_res.lower():
+                    seen = True
+                continue
+            if cur != ib_res.lower():
+                continue
+            if re.match(r'(?i)^drawindexed\s*=\s*auto\b', s):
+                return 'all'
+            m = re.match(r'(?i)^drawindexed\s*=\s*(\d+)\s*,\s*(\d+)', s)
+            if m:
+                cnt, st = int(m.group(1)), int(m.group(2))
+                if cnt > 0:
+                    for t in range(st // 3, (st + cnt) // 3):
+                        tris.add(t)
+        return tris if seen else None
+
+    @staticmethod
+    def _remap_seg_draws(text, rank_maps, counts=None):
+        """按拆分后的三角顺序重写 drawindexed 段。
+        rank_maps: {ib 资源名小写: 该资源原三角序号 -> 本类第几个三角（不是 -1）}
+        段内没有本类三角的 drawindexed 压成 0，避免越界。
+        counts: {资源名小写: 拆分后该资源的索引数}；drawindexed = auto 会用
+        游戏原始 count，拆分后 IB 变短，必须换成显式全量。"""
+        lines = text.splitlines(keepends=True)
+        cur = None
+        out = []
+        for line in lines:
+            code = line.split(';', 1)[0]
+            m = re.match(r'^[ \t]*ib[ \t]*=[ \t]*(\S+)', code, re.I)
+            if m:
+                cur = m.group(1).lower()
+                out.append(line)
+                continue
+            if code.lstrip().startswith('['):
+                cur = None
+                out.append(line)
+                continue
+            m = re.match(r'^([ \t]*drawindexed[ \t]*=[ \t]*)auto([ \t]*)(.*)$', code, re.I)
+            if m and cur in rank_maps and counts and cur in counts:
+                out.append(m.group(1) + str(counts[cur]) + ', 0, 0'
+                           + m.group(2) + m.group(3) + line[m.end():])
+                continue
+            m = re.match(r'^([ \t]*drawindexed[ \t]*=[ \t]*)(\d+)([ \t]*,[ \t]*)(\d+)(.*)$',
+                         code, re.I)
+            if m and cur in rank_maps:
+                rank = rank_maps[cur]
+                cnt, st = int(m.group(2)), int(m.group(4))
+                t0, t1 = st // 3, (st + cnt) // 3
+                picked = [rank[t] for t in range(t0, min(t1, len(rank)))
+                          if rank[t] >= 0]
+                if picked:
+                    body = (m.group(1) + str(len(picked) * 3) + m.group(3)
+                            + str(picked[0] * 3) + m.group(5))
+                else:
+                    body = m.group(1) + '0' + m.group(3) + '0' + m.group(5)
+                out.append(body + line[m.end():])
+                continue
+            out.append(line)
+        return ''.join(out)
+
+    # ---------- build one ini ----------
+    def build_ini(self, ini_path: Path):
+        self.skip_reason = ''
+        self.warnings = []
+        if not self.has_jane_dump:
+            return None
+        text = ini_path.read_text(encoding='utf-8', errors='surrogateescape')
+        if self.MARKER in text:
+            self.skip_reason = '已有 {} 标记'.format(self.MARKER)
+            return None
+        if self.MERGE_MARKER in text:
+            self.skip_reason = '已有 {} 标记'.format(self.MERGE_MARKER)
+            return None
+        if '294a319a' in text:
+            self.skip_reason = '已有 Arms 节（294a319a），判定已拆过'
+            return None
+        if not ((any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                     for h in self.POS_HASHES)
+                 or any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.BLEND_HASHES))
+                and any(re.search(r'(?im)^\s*hash\s*=\s*' + h + r'\s*$', text)
+                        for h in self.IB_HASHES)):
+            return None
+
+        lines = text.splitlines(keepends=True)
+        sections = self._parse_sections(lines)
+        resources = self._parse_resources(sections)
+        ini_dir = ini_path.parent
+
+        pos_secs = [s for s in sections if self._sec_hash(s) in self.POS_HASHES]
+        blend_secs = [s for s in sections if self._sec_hash(s) in self.BLEND_HASHES]
+        if not pos_secs:
+            # 自定义/旧版 mod 可能没有固定 Position hash 的节；
+            # 用活动 Blend hash 的节当入口，从它的 vb0 找 Position。
+            pos_secs = blend_secs
+        tex_secs = [s for s in sections if self._sec_hash(s) in self.TEX_HASHES]
+        lim_secs = [s for s in sections if self._sec_hash(s) in self.LIM_HASHES]
+        ib_all = [s for s in sections if self._sec_hash(s) in self.IB_HASHES]
+        if not pos_secs or not ib_all:
+            return None
+
+        def match_first(sec):
+            v = self._section_kv(sec).get('match_first_index', [None])[0]
+            return int(v) if v and v.strip().isdigit() else None
+
+        ib_roots = [s for s in ib_all if match_first(s) in (None, 0)]
+        if not ib_roots:
+            return None
+
+        pos_closure = self._own_commandlists(sections, pos_secs)
+        tex_closure = self._own_commandlists(sections, tex_secs)
+        lim_closure = self._own_commandlists(sections, lim_secs)
+        ib_closure = self._own_commandlists(sections, ib_roots)
+
+        def collect(closure, key):
+            vals = []
+            for s in closure:
+                for v in self._section_kv(s).get(key, []):
+                    v = v.strip()
+                    if v and v not in vals:
+                        vals.append(v)
+            return vals
+
+        blend_res = collect(pos_closure, 'vb2')
+        pos_res = collect(pos_closure, 'vb0')
+        ib_res = collect(ib_closure, 'ib')
+        draws = []
+        for s in pos_closure:
+            for v in self._section_kv(s).get('draw', []):
+                m = re.match(r'(\d+)', v.strip())
+                if m:
+                    draws.append(int(m.group(1)))
+        hair_verts = max(draws) if draws else None
+        if hair_verts is None:
+            for r in pos_res:
+                p = self._resolve(ini_dir, r, resources)
+                if p and p.exists():
+                    hair_verts = p.stat().st_size // 40
+                    break
+        if not hair_verts or not ib_res:
+            return None
+
+        mod_positions = None
+        for r in pos_res:
+            p = self._resolve(ini_dir, r, resources)
+            if p and p.exists() and p.stat().st_size % 40 == 0:
+                data = p.read_bytes()
+                mod_positions = [struct.unpack_from('<3f', data, i * 40)
+                                 for i in range(len(data) // 40)]
+                break
+
+        blend_info = {}
+        for r in blend_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                return None
+            state = self._backup_like(p)
+            if state:
+                self.skip_reason = '{} 已有备份/标记 {}，判定已修过'.format(p.name, state)
+                return None
+            data, rows = self._read_blend(p)
+            comp = self._dominant_comp(rows)
+            if '?' in comp:
+                self.skip_reason = '{} 骨索引不是旧编号（可能已套过表）'.format(p.name)
+                return None
+            blend_info[r] = (p, data, comp, self._suffix_of(r))
+
+        def pick_blend(ib_name):
+            sfx = self._suffix_of(ib_name)
+            if sfx:
+                for br in blend_res:
+                    if self._suffix_of(br) == sfx:
+                        return br
+            if len(blend_res) == 1:
+                return blend_res[0]
+            try:
+                max_idx = max(self._load_ib(self._resolve(ini_dir, ib_name, resources)))
+            except Exception:
+                max_idx = 0
+            for br in blend_res:
+                p = blend_info[br][0]
+                if p.stat().st_size // 32 > max_idx:
+                    return br
+            return blend_res[0] if blend_res else None
+
+        second_hand = 0
+        comp0 = next(iter(blend_info.values()))[2] if blend_info else None
+        second_res = []
+        for s in ib_all:
+            if match_first(s) in (None, 0):
+                continue
+            for run in self._section_kv(s).get('run', []):
+                nxt = self._find_section(sections, run.split()[0])
+                if not nxt:
+                    continue
+                for v in self._section_kv(nxt).get('ib', []):
+                    v = v.strip()
+                    if v and v not in second_res:
+                        second_res.append(v)
+        if comp0:
+            seen_second = set()
+            for r in second_res:
+                p = self._resolve(ini_dir, r, resources)
+                if not p or not p.exists():
+                    continue
+                key = str(p.resolve())
+                if key in seen_second:
+                    continue
+                seen_second.add(key)
+                try:
+                    si = self._load_ib(p)
+                except Exception:
+                    continue
+                if not si or max(si) >= len(comp0):
+                    continue
+                second_hand += sum(1 for v in set(si) if comp0[v] == 'H')
+        if second_hand:
+            self.warnings.append(
+                'HairB 含 {} 个手骨顶点（非标准结构）；工具不修复这种 mod，跳过'.format(second_hand))
+
+        # 所有节里切到该 IB 后画了哪些三角（含条件分支）：判断 mod 到底画不画手。
+        # 有的 mod 把手段放在别的节末尾（比如身体节切回头发 IB 画手）。
+        drawn_tris = {}
+        for r in ib_res:
+            combined = None
+            for s in sections:
+                if not any(re.match(r'(?i)^\s*ib\s*=\s*' + re.escape(r) + r'\s*$',
+                                    l.split(';', 1)[0].strip())
+                           for l in s['lines']):
+                    continue
+                dt = self._drawn_tris(s['lines'], r)
+                if dt == 'all':
+                    combined = 'all'
+                    break
+                if dt:
+                    combined = (combined if isinstance(combined, set) else set()) | dt
+            drawn_tris[r] = combined
+
+        ib_split = {}
+        hands_by_res = {}
+        seg_ranks = {}
+        hands_default = {}
+        collar_total = 0
+        for r in ib_res:
+            p = self._resolve(ini_dir, r, resources)
+            if not p or not p.exists():
+                return None
+            br = pick_blend(r)
+            if br is None or br not in blend_info:
+                return None
+            comp = blend_info[br][2]
+            inds = self._load_ib(p)
+            if not inds or max(inds) >= len(comp):
+                return None
+            if mod_positions:
+                rows_all = self._read_blend(blend_info[br][0])[1]
+                if self._dump_fixed(rows_all, mod_positions, set(inds)):
+                    self.skip_reason = '骨索引和简 dump 一致，判定已修过'
+                    return None
+            ntri = len(inds) // 3
+            hair = []
+            hands = []
+            hair_rank = [-1] * ntri
+            hands_rank = [-1] * ntri
+            hands_tri_seq = []
+            mixed = 0
+            for ti in range(ntri):
+                t = inds[ti * 3:ti * 3 + 3]
+                cs = [comp[v] for v in t]
+                if all(c == 'R' for c in cs):
+                    hair_rank[ti] = len(hair) // 3
+                    hair += t
+                elif all(c == 'H' for c in cs):
+                    hands_rank[ti] = len(hands) // 3
+                    hands_tri_seq.append(ti)
+                    hands += t
+                else:
+                    mixed += 1
+            if mixed:
+                self.skip_reason = 'IB 里有跨头发/手的三角面，无法按骨骼集合拆'
+                return None
+            hands, collar_removed, keep_flags = self._filter_collar_hands(hands, mod_positions)
+            if keep_flags is not None:
+                # 领子删掉后，手在 Arms IB 里的顺序要重排
+                hands_rank = [-1] * ntri
+                n = 0
+                for ti, keep in zip(hands_tri_seq, keep_flags):
+                    if keep:
+                        hands_rank[ti] = n
+                        n += 1
+            collar_total += collar_removed
+            ib_split[r] = (p, hair, hands)
+            seg_ranks[r] = (hair_rank, hands_rank)
+            hands_by_res[r] = len(hands)
+            dt = drawn_tris.get(r)
+            if dt == 'all':
+                hands_default[r] = False
+            elif dt is None:
+                hands_default[r] = None
+            else:
+                hands_default[r] = all(t not in dt for t in hands_tri_seq)
+        if not any(hands_by_res.values()):
+            self.skip_reason = '拆完没有手（可能已经拆过）'
+            return None
+
+        for r, (p, data, comp, sfx) in blend_info.items():
+            rows = [struct.unpack_from('<4I', data, i * 32 + 16)
+                    for i in range(len(data) // 32)]
+            if not any(26 <= o <= 53 or 90 <= o <= 126 for ii in rows for o in ii):
+                self.skip_reason = '{} 里没有旧头发编号，判定已套过表'.format(p.name)
+                return None
+
+        # 手只在 if 分支里画（默认造型靠游戏自己的 Arms）的 mod：拆了反而把手
+        # 从游戏绘制里掐掉，默认造型就没手。这种只重映射骨骼，IB/INI 不动。
+        judged = [hands_default[r] for r in ib_res if hands_by_res[r]]
+        if judged and all(j is True for j in judged):
+            merged_table = dict(self.M65)
+            merged_table.update(self.M61)
+            writes, backups, markers = [], [], []
+            for r, (p, data, comp, sfx) in blend_info.items():
+                writes.append((p, self._remap(data, merged_table)))
+                backups.append((p, data))
+                markers.append(p)
+            text2 = text.rstrip() + '\n; {}\n'.format(self.MERGE_MARKER)
+            return {
+                'ini': ini_path,
+                'orig': text,
+                'new': text2,
+                'writes': writes,
+                'backups': backups,
+                'markers': markers,
+                'mode': 'merge',
+                'hair_verts': hair_verts,
+                'ib_count': 0,
+                'hands_count': 0,
+                'collar_removed': 0,
+                'summary': ('{}：头发顶点 {}，默认造型不画手（游戏手保留），'
+                            '只重映射骨骼 65/61，不拆 IB').format(ini_path.name, hair_verts),
+            }
+
+        blend_arms = {r: r + '_Arms' for r in blend_info}
+        ib_arms = {r: r + '_Arms' for r in ib_res}
+
+        # 有的 mod 在别的节末尾切回头发 IB 画手（比如身体节里 $AB==0 画 handA）；
+        # 这些 draw 要搬到 Arms 节，否则拆完手没了。
+        extra_hand_blocks = {r: [] for r in ib_res}
+        root_ids = {s['start'] for s in ib_roots}
+        for s in sections:
+            if s['start'] in root_ids:
+                continue
+            cur_r = None
+            block = []
+            for raw in s['lines']:
+                code = raw.split(';', 1)[0].strip()
+                m = re.match(r'(?i)^ib\s*=\s*(\S+)', code)
+                if m:
+                    if cur_r is not None and block:
+                        extra_hand_blocks[cur_r].append(''.join(block))
+                    cur_r = next((x for x in ib_res
+                                  if x.lower() == m.group(1).lower()), None)
+                    block = []
+                    continue
+                if cur_r is None:
+                    continue
+                if re.match(r'(?i)^(if[\s(]|elseif[\s(]|else\b|endif\b)', code):
+                    block.append(raw)
+                elif re.match(r'(?i)^drawindexed\s*=\s*\d', code):
+                    block.append(raw)
+            if cur_r is not None and block:
+                extra_hand_blocks[cur_r].append(''.join(block))
+        hair_counts = {r: len(hair) for r, (p, hair, hands) in ib_split.items()}
+        hands_all = dict(hands_by_res)
+        hands_all.update({r + '_Arms': c for r, c in hands_by_res.items()})
+
+        # ---- new ini text ----
+        text2 = text
+        hash_pairs = [(self.POS_HASHES[0], self.NEW_POS),
+                      (self.TEX_HASHES[0], self.NEW_TEX),
+                      (self.LIM_HASHES[0], self.NEW_LIM),
+                      (self.BLEND_HASHES[0], self.NEW_BLEND),
+                      (self.IB_HASHES[0], self.NEW_IB)]
+        for a, b in hash_pairs:
+            text2 = re.sub(r'(?im)^(\s*hash\s*=\s*)' + a + r'(\s*)$',
+                           lambda m, b=b: m.group(1) + b + m.group(2), text2)
+        text2 = re.sub(r'(?im)^(\s*match_first_index\s*=\s*)33780(\s*)$',
+                       r'\g<1>16986\g<2>', text2)
+
+        text2 = self._add_limit(text2, self.NEW_LIM, hair_verts)
+        body_draws = []
+        for s in sections:
+            if self._sec_hash(s) == self.BODY_POS:
+                for v in self._section_kv(s).get('draw', []):
+                    m = re.match(r'(\d+)', v.strip())
+                    if m:
+                        body_draws.append(int(m.group(1)))
+                for run in self._section_kv(s).get('run', []):
+                    nxt = self._find_section(sections, run.split()[0])
+                    if nxt:
+                        for v in self._section_kv(nxt).get('draw', []):
+                            m = re.match(r'(\d+)', v.strip())
+                            if m:
+                                body_draws.append(int(m.group(1)))
+        if body_draws:
+            text2 = self._add_limit(text2, self.BODY_LIM, max(body_draws))
+
+        for r, (p, data, comp, sfx) in blend_info.items():
+            old = resources.get(r)
+            if old:
+                text2 = text2.replace('filename = ' + old,
+                                      'filename = ' + self._sibling(old, '_Hair', '.buf'))
+        for r, (p, hair, hands) in ib_split.items():
+            old = resources.get(r)
+            if old:
+                text2 = text2.replace('filename = ' + old,
+                                      'filename = ' + self._sibling(old, '_Hair', '.ib'))
+        text2 = self._remap_seg_draws(
+            text2,
+            {r.lower(): seg_ranks[r][0] for r in ib_res},
+            {r.lower(): len(ib_split[r][1]) for r in ib_res})
+
+        extra_res = []
+        for r, (p, data, comp, sfx) in blend_info.items():
+            old = resources.get(r)
+            if old:
+                extra_res.append('\n[{}]\ntype = Buffer\nstride = 32\nfilename = {}\n'.format(
+                    blend_arms[r], self._sibling(old, '_Hands', '.buf')))
+        for r, (p, hair, hands) in ib_split.items():
+            old = resources.get(r)
+            if old and hands_by_res[r]:
+                extra_res.append('\n[{}]\ntype = Buffer\nformat = DXGI_FORMAT_R32_UINT\nfilename = {}\n'.format(
+                    ib_arms[r], self._sibling(old, '_Hands', '.ib')))
+        text2 = text2.rstrip() + '\n' + ''.join(extra_res)
+
+        # ---- clones ----
+        clone_sections = []
+        seen = set()
+        for closure in (pos_closure, tex_closure, lim_closure, ib_closure):
+            for s in closure:
+                key = (s['start'], s['end'])
+                if key not in seen:
+                    seen.add(key)
+                    clone_sections.append(s)
+        clone_sections.sort(key=lambda s: s['start'])
+
+        pos_set = {s['start'] for s in pos_closure}
+        blend_set = {s['start'] for s in blend_secs}
+        tex_set = {s['start'] for s in tex_closure}
+        lim_set = {s['start'] for s in lim_closure}
+        existing = {s['name'].strip().lower() for s in sections}
+        name_map = {}
+        for s in clone_sections:
+            base = s['name'].strip()
+            new = base + '_Arms'
+            k = 2
+            while new.lower() in existing:
+                new = base + '_Arms{}'.format(k)
+                k += 1
+            existing.add(new.lower())
+            name_map[s['name'].strip()] = new
+        cmd_rename = {k: v for k, v in name_map.items() if k.lower().startswith('commandlist')}
+
+        arms_hash_for = {}
+        for s in clone_sections:
+            if s['start'] in blend_set:
+                arms_hash_for[s['start']] = self.ARMS_BLEND
+            elif s['start'] in pos_set:
+                arms_hash_for[s['start']] = self.ARMS_POS
+            elif s['start'] in tex_set:
+                arms_hash_for[s['start']] = self.ARMS_TEX
+            elif s['start'] in lim_set:
+                arms_hash_for[s['start']] = self.ARMS_LIM
+            else:
+                arms_hash_for[s['start']] = self.ARMS_IB
+
+        clone_text = []
+        for s in clone_sections:
+            body = ''.join(s['lines'])
+            new_name = name_map[s['name'].strip()]
+            body = re.sub(r'(?m)^([ \t]*)\[' + re.escape(s['name'].strip()) + r'\]',
+                          lambda m: m.group(1) + '[' + new_name + ']', body, count=1)
+            body = re.sub(r'(?im)^(\s*run\s*=\s*)(\S+)(.*)$',
+                          lambda m: (m.group(1) + cmd_rename.get(m.group(2), m.group(2))
+                                     + m.group(3)), body)
+
+            def res_sub(m):
+                key = m.group(2).lower()
+                target = m.group(3)
+                if key == 'vb2' and target in blend_arms:
+                    target = blend_arms[target]
+                elif key == 'ib' and target in ib_arms:
+                    target = ib_arms[target]
+                return m.group(1) + target + m.group(4)
+            body = re.sub(r'(?im)^(\s*(vb2|ib)\s*=\s*)(\S+)(.*)$', res_sub, body)
+            target_hash = arms_hash_for.get(s['start'])
+            if target_hash:
+                body = re.sub(r'(?im)^(\s*hash\s*=\s*)[0-9a-f]{8}(\s*)$',
+                              lambda m, h=target_hash: m.group(1) + h + m.group(2),
+                              body, count=1)
+            if s['start'] in lim_set:
+                body = self._add_limit(body, target_hash, hair_verts)
+            # 别的节里切回头发 IB 画的手段，追加到 Arms 节末尾
+            m_ib = re.search(r'(?im)^\s*ib\s*=\s*(\S+)', body)
+            clone_r = None
+            if m_ib:
+                clone_r = next((x for x in ib_res
+                                if ib_arms[x].lower() == m_ib.group(1).lower()), None)
+            if clone_r and extra_hand_blocks.get(clone_r):
+                body = body.rstrip() + '\n' + ''.join(extra_hand_blocks[clone_r]) + '\n'
+            body = self._remap_seg_draws(
+                body,
+                {ib_arms[r].lower(): seg_ranks[r][1] for r in ib_res},
+                {ib_arms[r].lower(): len(ib_split[r][2]) for r in ib_res})
+            clone_text.append(body)
+
+        text2 = text2.rstrip() + '\n' + ''.join(clone_text)
+        text2 = text2.rstrip() + '\n\n; {}\n'.format(self.MARKER)
+
+        writes = []
+        backups = []
+        markers = []
+        for r, (p, data, comp, sfx) in blend_info.items():
+            hair = self._remap(data, self.M65)
+            hands = self._remap(data, self.M61)
+            hp = p.with_name(p.stem + '_Hair.buf')
+            ap = p.with_name(p.stem + '_Hands.buf')
+            writes.append((hp, hair))
+            writes.append((ap, hands))
+            backups.append((p, data))
+            markers.append(hp)
+            markers.append(ap)
+        for r, (p, hair, hands) in ib_split.items():
+            hp = p.with_name(p.stem + '_Hair.ib')
+            writes.append((hp, struct.pack('<%dI' % len(hair), *hair)))
+            if hands:
+                ap = p.with_name(p.stem + '_Hands.ib')
+                writes.append((ap, struct.pack('<%dI' % len(hands), *hands)))
+        return {
+            'ini': ini_path,
+            'orig': text,
+            'new': text2,
+            'writes': writes,
+            'backups': backups,
+            'markers': markers,
+            'hair_verts': hair_verts,
+            'ib_count': len(ib_split),
+            'hands_count': len(hands_by_res),
+            'collar_removed': collar_total,
+            'summary': '{}：头发顶点 {}，IB {} 个，手 {} 个，删领子 {} 三角'.format(
+                ini_path.name, hair_verts, len(ib_split), len(hands_by_res),
+                collar_total),
+        }
+
+    def plan(self):
+        items = []
+        self.skips = []
+        self.warning_items = []
+        for ini in sorted(self.target.rglob('*.ini')):
+            name = ini.name
+            if name.lower().startswith('disabled') or '.bak' in name.lower():
+                continue
+            self.skip_reason = ''
+            try:
+                item = self.build_ini(ini)
+            except Exception:
+                item = None
+            if self.warnings:
+                self.warning_items.append((ini, list(self.warnings)))
+            if item:
+                items.append(item)
+            elif self.skip_reason:
+                self.skips.append((ini, self.skip_reason))
+        return items
+
+    def apply(self, items):
+        import json
+        for item in items:
+            ini = item['ini']
+            # 用工具认的 ini 备份后缀，还原时能退回去
+            ini_bak = ini.with_name(ini.name + '.texfmt.bak')
+            if not ini_bak.exists():
+                ini_bak.write_bytes(ini.read_bytes())
+            for buf, data in item['backups']:
+                bak = buf.with_name(buf.stem + '.vgx_BACKUP.buf')
+                if not bak.exists():
+                    bak.write_bytes(data)
+            created = []
+            backed = {b for b, _ in item['backups']}
+            for path, data in item['writes']:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                # 覆盖原文件的（合并骨骼路径）不算新文件，还原时不能删
+                if path not in backed:
+                    created.append(path)
+            marker_paths = []
+            for buf in item['markers']:
+                mp = buf.with_name(buf.stem + '.vgx_REMAP_APPLIED.empty')
+                mp.write_text('', encoding='utf-8')
+                marker_paths.append(mp)
+            ini.write_text(item['new'], encoding='utf-8', errors='surrogateescape')
+
+            # split_created.json：工具的“还原”照它删新文件
+            manifest = ini.parent / 'split_created.json'
+            try:
+                data = json.loads(manifest.read_text(encoding='utf-8'))
+            except Exception:
+                data = {}
+            files = set(data.get('files') or [])
+            for p in created + marker_paths:
+                try:
+                    rel = str(p.relative_to(ini.parent)).replace('\\', '/')
+                except Exception:
+                    rel = str(p)
+                files.add(rel)
+            data['files'] = sorted(files)
+            manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                encoding='utf-8')
+            if item.get('mode') == 'merge':
+                print('  [Jane25] {} -> 骨骼已重映射（不拆）'.format(ini))
+            else:
+                print('  [Jane25] {} -> Hair/Arms 已拆'.format(ini))
+        return len(items)
+
+
+def jane_target_state(target):
+    """目标文件夹里的 Jane ini 是旧 hash 还是最新 hash；只修最新。"""
+    new = old = False
+    for ini in Path(target).rglob('*.ini'):
+        name = ini.name.lower()
+        if name.startswith('disabled') or '.bak' in name:
+            continue
+        try:
+            text = ini.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            continue
+        active = '\n'.join(line.split(';', 1)[0] for line in text.splitlines())
+        if any(h in active for h in ('3275b812', '33a09cfe', 'fa617c9a', '74bc0b7f', 'e42171df')):
+            new = True
+        elif any(h in active for h in ('9268a5af', 'e7a3b7dc', 'acec29f8', '2d06e785', '8721477f')):
+            old = True
+    if new:
+        return 'new'
+    if old:
+        return 'old'
+    return None
+
+
+def jane_target_hashes(target):
+    hashes = set()
+    for ini in Path(target).rglob('*.ini'):
+        name = ini.name.lower()
+        if name.startswith('disabled') or '.bak' in name:
+            continue
+        try:
+            text = ini.read_text(encoding='utf-8', errors='surrogateescape')
+        except Exception:
+            continue
+        hashes |= {m.lower() for m in re.findall(
+            r'(?im)^\s*hash\s*=\s*([0-9a-f]{8})\s*$', text)}
+    return hashes
+
+
+def ensure_jane_reference(target):
+    """简 2.5 修复必须有 dump 参照。当前组不是简时按 mod 的 hash 自动挑最匹配的一组，
+    只报选中的组；没有简组就不修。"""
+    def has_jane(ibs):
+        return '3275b812' in ibs and '294a319a' in ibs
+
+    if has_jane({str(i.get('ib_hash', '')).lower() for i in DUMP_MESHES.values()}):
+        return True
+
+    group_ibs, group_hashes = {}, {}
+    for key, info in ALL_DUMPS.items():
+        group = key[0] if isinstance(key, tuple) else character_of(info)
+        group_ibs.setdefault(group, set()).add(str(info.get('ib_hash', '')).lower())
+        hs = group_hashes.setdefault(group, set())
+        for k in ('ib_hash', 'position_hash', 'blend_hash', 'draw_hash'):
+            v = str(info.get(k) or '').lower()
+            if v:
+                hs.add(v)
+        tex = key[1] if isinstance(key, tuple) else key
+        hs.add(str(tex).lower())
+    cands = [g for g, ibs in group_ibs.items() if has_jane(ibs)]
+    if not cands:
+        print(c('没有简 2.5 的参照 dump（3275b812 + 294a319a），不修复。', Style.YELLOW))
+        return False
+
+    norm = {'e7a3b7dc': '33a09cfe', 'acec29f8': 'fa617c9a',
+            '2d06e785': '74bc0b7f', '8721477f': 'e42171df',
+            '9268a5af': '3275b812'}
+    raw = jane_target_hashes(target)
+    target_hashes = set(raw) | {norm.get(h, h) for h in raw}
+    scored = sorted(cands, key=lambda g: -len(group_hashes.get(g, set()) & target_hashes))
+    chosen = scored[0]
+    set_active_dumps(chosen)
+    print(c('简 2.5：自动选参照组「{}」'.format(chosen), Style.CYAN))
+    return True
 
 
 def apply_fix(target: Path, verdict=True, force_dynamic=False):
@@ -7397,8 +8667,66 @@ def run_once(action, target: Path):
     if action == 'restore':
         restore(target)
         return
+
+    # 动态 Jane mod：HairB 有手骨顶点 -> 非标准，强制修复也跳过
+    if (FIX_MODE == 'normal' and unsupported_mod_reason(target)
+            and jane_target_state(target) == 'new'):
+        _j = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+        _count = 0
+        for _ini in sorted(Path(target).rglob('*.ini')):
+            _name = _ini.name.lower()
+            if _name.startswith('disabled') or '.bak' in _name:
+                continue
+            _count = _j.hairb_hand_count(_ini)
+            if _count:
+                break
+        if _count:
+            print(c('- [Jane25] 提示：HairB 含 {} 个手骨顶点（非标准结构）；工具不修复这种 mod，跳过'.format(_count), Style.YELLOW))
+            print(c('结论：HairB 有手骨顶点，非标准结构，不修复；动态强制也跳过。', Style.YELLOW))
+            return
+
+    # 简 2.5：Hair/Arms 拆分（按骨骼集合，不依赖 dump）
+    if (FIX_MODE == 'normal' and not unsupported_mod_reason(target)
+            and jane_target_state(target) == 'old'):
+        print(c('简 2.5：ini 还是旧 hash，先跑「版本Hash修复」；这次不拆。', Style.YELLOW))
+        return
+    if (FIX_MODE == 'normal' and not unsupported_mod_reason(target)
+            and jane_target_state(target) == 'new'):
+        if not ensure_jane_reference(target):
+            print(c('结论：没有简 2.5 参照，未修复。', Style.YELLOW))
+            return
+        jane = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+        jane_items = jane.plan()
+        for _ini, _warns in getattr(jane, 'warning_items', []):
+            for _w in _warns:
+                print(c('- [Jane25] 提示：{}'.format(_w), Style.YELLOW))
+        for _ini, _why in getattr(jane, 'skips', []):
+            print(c('- [Jane25] 跳过：{}'.format(_why), Style.YELLOW))
+        if getattr(jane, 'skips', []):
+            print(c('结论：简 2.5 已处理过，跳过，不重复修。', Style.GREEN))
+            return
+        if jane_items:
+            print()
+            print(c('===== 简 2.5 Hair/Arms 拆分 =====', Style.CYAN))
+            for _item in jane_items:
+                print('- [Jane25] {}'.format(_item['summary']))
+            if not iv_asker().confirm(
+                    '将拆分简 2.5 的 {} 个 ini（改前都会备份）'.format(len(jane_items))):
+                print(c('结论：已取消，这个 mod 没有任何改动。', Style.YELLOW))
+                return
+            n = jane.apply(jane_items)
+            collar = sum(int(it.get('collar_removed') or 0) for it in jane_items)
+            if all(it.get('mode') == 'merge' for it in jane_items):
+                detail = '骨骼 65/61 重映射（默认造型不画手，游戏手保留），IB/INI 不拆'
+            else:
+                detail = 'Hair/Arms 拆分、65/61 骨表、Arms 节、索引段/上限'
+                if collar:
+                    detail += '；删领子 {} 三角'.format(collar)
+            print(c('结论：简 2.5 已修 —— {} 个 ini：{}。'.format(n, detail), Style.GREEN))
+            return
     # 通用脸部修复只看内嵌名单里的 hash，不碰帧缓冲结构，动态 mod 也照修
     force_dynamic = False
+    jane_forced = 0
     reason = '' if FIX_MODE == 'universal' else unsupported_mod_reason(target)
     if reason:
         print()
@@ -7410,6 +8738,28 @@ def run_once(action, target: Path):
             return
         force_dynamic = True
         print(c('已选择强制修复：按普通 mod 的流程往下走。', Style.YELLOW))
+        # Jane 例外：动态 Jane + HairB 干净 + HairA 有手 -> 强制时也拆 Hair/Arms
+        if jane_target_state(target) == 'new' and ensure_jane_reference(target):
+            _jane = Jane25Fix(target, dump_meshes=DUMP_MESHES)
+            _jane_items = _jane.plan()
+            _jane_warns = getattr(_jane, 'warning_items', [])
+            if _jane_warns:
+                for _i, _ws in _jane_warns:
+                    for _w in _ws:
+                        print(c('- [Jane25] 提示：{}'.format(_w), Style.YELLOW))
+                print(c('结论：HairB 有手骨顶点，非标准结构，不修复；动态强制也跳过。', Style.YELLOW))
+                return
+            if _jane_items:
+                print()
+                print(c('===== 简 2.5 Hair/Arms 拆分（强制修复例外）=====', Style.CYAN))
+                for _item in _jane_items:
+                    print('- [Jane25] {}'.format(_item['summary']))
+                if iv_asker().confirm(
+                        '强制修复会先拆分 Jane Hair/Arms 的 {} 个 ini（改前备份）。继续？'.format(len(_jane_items))):
+                    jane_forced = _jane.apply(_jane_items)
+                    print(c('已先拆 Jane Hair/Arms：{} 个 ini。'.format(jane_forced), Style.GREEN))
+                else:
+                    print(c('Jane Hair/Arms 拆分已取消，只做普通强制修复。', Style.YELLOW))
     if FIX_MODE == 'universal':
         apply_universal(target)
     elif FIX_MODE == 'split':
@@ -7430,13 +8780,17 @@ def run_once(action, target: Path):
             print(c('结论：已取消，这个 mod 没有任何改动。', Style.YELLOW))
             return
         if force_dynamic:
-            # 动态 mod 只强制做索引与顶点这一步；拆分仍然跳过（写出来会把其它帧画错）
+            # 动态 mod 的普通网格拆分仍跳过；Jane 例外已在上面单独拆
+            prefix = 'Jane Hair/Arms 已拆 {} 个 ini；'.format(jane_forced) if jane_forced else ''
             if fix.get('changed'):
                 print()
-                print(c('结论：已强制修复索引与顶点 —— VGX {} 个 buf / 顶点格式 {} 个 buf / '
-                        '顶点上限 {} 个 ini / 掐笔 {} 个 ini；网格拆分已跳过。'.format(
-                            fix.get('vgx', 0), fix.get('tex', 0),
+                print(c('结论：已强制修复 —— {}VGX {} 个 buf / 顶点格式 {} 个 buf / '
+                        '顶点上限 {} 个 ini / 掐笔 {} 个 ini；普通网格拆分已跳过。'.format(
+                            prefix, fix.get('vgx', 0), fix.get('tex', 0),
                             fix.get('limit', 0), fix.get('off', 0)), Style.GREEN))
+            elif jane_forced:
+                print(c('结论：{}索引与顶点没有要改的地方；普通网格拆分已跳过。'.format(prefix),
+                        Style.GREEN))
             else:
                 print(c('结论：强制修复没有要改的地方（这个 mod 不需要索引与顶点修复）。',
                         Style.YELLOW))
